@@ -19,7 +19,7 @@ Interactive charts of your full [Hevy](https://www.hevyapp.com/) workout history
   - your latest workouts.
 - **Exercises:** search, filter by kind and sort hundreds of exercises, with a page and progress chart for each.
 - **Balance:** working sets per week for every muscle group and muscle, with under-trained groups flagged, and each group week by week.
-- **Calendar:** every month in the range as a calendar, newest first, with a dot for each training day. Pick a day to see its workouts: start time, length, and each exercise's top set. With Apple Health data, days are shaded by steps in six bands, with a legend, and a picked day also shows its steps, distance, exercise, calories and sleep.
+- **Calendar:** every month in the range as a calendar, newest first, with a dot for each training day. Pick a day to see its workouts: start time, length, and each exercise's top set. With Apple Health data, days are shaded by steps in six bands, with a legend, and a picked day also shows its steps, distance, exercise, calories and sleep. A dash marks a day with another workout from Health (a walk, yoga, a swim); the day lists it with its time, length, distance, estimated steps, calories and app, and a lifting session shows the calories the Watch recorded during it.
 - **Activity:** your steps, distance, active calories, exercise minutes and time asleep, month by month, from an Apple Health export. Each measure has a page with a chart, yearly marks and a table. At the top, a "Last 4 weeks" card compares the four weeks before your export with the 12 months before them, for training days and each measure. Needs one import (see [Apple Health](#apple-health)).
 - Date ranges (90 days / 1 year / all time) that apply to every view.
 - lb by default, or kg; remembered per browser. Distance on the Activity tab follows it (lb shows miles, kg shows kilometers).
@@ -81,10 +81,11 @@ The export is a snapshot, so the data is current to the day you exported. To upd
 
 What it does with the export:
 
-- It streams `export.xml` straight out of the zip, without unpacking it. It reads only steps, walking and running distance, sleep and the daily activity summaries. Every other type in the export is skipped and nothing else is kept. Your medical records (`export_cda.xml` and the clinical files) are never opened.
+- It streams `export.xml` straight out of the zip, without unpacking it. It reads only steps, walking and running distance, sleep, the daily activity summaries and workouts. Every other type in the export is skipped and nothing else is kept. Your medical records (`export_cda.xml` and the clinical files) are never opened.
 - iPhone and Watch both count steps, distance and sleep. It keeps the larger of the two for each hour of steps and distance, and counts overlapping sleep once, so nothing is counted twice.
 - Sleep means time asleep. Time in bed and awake time don't count. A night counts toward the day you wake up.
 - Active calories and exercise minutes come from the Watch, so they start the first day you wore one. Days without the Watch are left out rather than shown as zero.
+- Workouts keep their type, times, length, calories, distance and the app that recorded them, never the Watch's device name. Hevy's own copies are skipped; the app matches the Watch's recordings of a Hevy session to that session when it loads. Walks, runs and hikes get estimated steps.
 - It prints progress and a summary of the days and date ranges it wrote, never your figures.
 
 The demo shows made-up health data only when the Hevy data is the sample too. With your own Hevy data and no import, the Activity tab explains how to import.
@@ -221,7 +222,7 @@ The browser tests need Playwright's Chromium once: `npx playwright install --onl
 - [x] Training calendar
 - [x] Activity history from Apple Health (steps, distance, calories, exercise, sleep)
 - [x] Recent stretch report card
-- [ ] All activity on the calendar
+- [x] All activity on the calendar
 - [ ] Sleep and activity against lifting
 - [x] Incremental sync via `/v1/workouts/events`
 - [x] MCP server reusing `src/core`

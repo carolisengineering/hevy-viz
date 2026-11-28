@@ -3,6 +3,7 @@ import "./Calendar.css";
 import { calendarMonths, dayEntries, pickDay } from "../core/calendar";
 import { longestBreak, windowStats } from "../core/consistency";
 import { healthByDay } from "../core/health";
+import { matchHealthWorkouts } from "../core/healthWorkouts";
 import { windowFor, type DateRange, type DayWindow } from "../core/ranges";
 import type { Training } from "../core/training";
 import { formatCount, formatShortDate, stepBandLabel, type Unit } from "../format";
@@ -35,8 +36,8 @@ function summary(training: Training, w: DayWindow): string {
 
 const BANDS = [1, 2, 3, 4, 5, 6] as const;
 
-/** The six step shades and the hatch, with their ranges. */
-function StepLegend() {
+/** The six step shades and the hatch, with their ranges, and the dash when other workouts are shown. */
+function StepLegend({ dash }: { dash: boolean }) {
   return (
     <ul className="step-legend" aria-label="Steps">
       {BANDS.map((band) => (
@@ -49,6 +50,12 @@ function StepLegend() {
         <span className="step-swatch steps-0" aria-hidden="true" />
         no data
       </li>
+      {dash && (
+        <li>
+          <span className="legend-dash" aria-hidden="true" />
+          dash = other workout
+        </li>
+      )}
     </ul>
   );
 }
@@ -74,8 +81,22 @@ export function Calendar({ training, range, day, unit, health, hevyIsSample }: P
     () => (health.status === "ready" && !(hevyIsSample && health.data.source === "apple-health") ? healthByDay(health.data.days, health.data.export_date) : null),
     [health, hevyIsSample],
   );
+  // Health workouts are matched to Hevy sessions here, so a new sync is matched at once. Shown only where totals are.
+  const workouts = byDay && health.status === "ready" ? health.data.workouts : undefined;
+  const match = useMemo(() => (workouts?.length ? matchHealthWorkouts(workouts, training.data.workouts, TIME_ZONE) : null), [workouts, training]);
+  const otherWorkouts = useMemo(() => (match ? new Map([...match.ownByDay].map(([d, list]) => [d, list.length])) : null), [match]);
   const wide = useMediaQuery(WIDE);
-  const panel = selected && <DayPanel day={selected} entries={entries} unit={unit} timeZone={TIME_ZONE} totals={byDay?.get(selected)} />;
+  const panel = selected && (
+    <DayPanel
+      day={selected}
+      entries={entries}
+      unit={unit}
+      timeZone={TIME_ZONE}
+      totals={byDay?.get(selected)}
+      healthWorkouts={match?.ownByDay.get(selected)}
+      sessionKcal={match?.sessionKcal}
+    />
+  );
 
   // On narrow screens the panel moves to the picked day's month. When it leaves a month
   // above, the page shifts up; browsers without scroll anchoring (Safari) then carry the
@@ -106,7 +127,7 @@ export function Calendar({ training, range, day, unit, health, hevyIsSample }: P
         ) : (
           <>
             <p className="calendar-summary">{summary(training, w)}</p>
-            {byDay && <StepLegend />}
+            {byDay && <StepLegend dash={otherWorkouts != null} />}
             <div className="calendar-months">
               {months.map((m) => (
                 <CalendarMonth
@@ -114,6 +135,7 @@ export function Calendar({ training, range, day, unit, health, hevyIsSample }: P
                   month={m}
                   selected={selected}
                   health={byDay}
+                  otherWorkouts={otherWorkouts}
                   after={!wide && selected?.startsWith(m.month) ? panel : undefined}
                 />
               ))}
