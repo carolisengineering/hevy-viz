@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { HealthDay } from "../../src/core/types.ts";
-import { HealthAggregator, type HealthRecord } from "./aggregate.ts";
+import { HealthAggregator, ON_FOOT, StepRecords, wallMs, type DeviceKind, type HealthRecord } from "./aggregate.ts";
 
 const D = "2025-03-04";
-const steps = (source: string, start: string, end: string, value: number, watch = false): HealthRecord => ({
+const steps = (source: string, start: string, end: string, value: number, watch = false, device?: DeviceKind): HealthRecord => ({
   kind: "quantity",
   type: "steps",
   source,
   watch,
+  ...(device ? { device } : {}),
   start,
   end,
   value,
@@ -121,4 +122,76 @@ describe("HealthAggregator", () => {
     );
     expect(days).toEqual([{ date: D, steps: 11, active_kcal: 100, exercise_min: 30, sleep_min: 1 }]);
   });
+});
+
+describe("StepRecords", () => {
+  const ms = (time: string) => wallMs(`${D} ${time}`);
+  const records = (...rows: [source: string, start: string, end: string, value: number][]) => {
+    const r = new StepRecords();
+    for (const [source, start, end, value] of rows) r.add(source, ms(start), ms(end), value);
+    return r;
+  };
+
+  it("takes the largest source's total, not the sum", () => {
+    const r = records(["A", "09:00:00", "09:40:00", 4000], ["B", "09:00:00", "09:20:00", 1500], ["B", "09:20:00", "10:00:00", 3000]);
+    expect(r.stepsIn(ms("09:00:00"), ms("09:40:00"))).toBe(4000);
+    expect(r.stepsIn(ms("09:20:00"), ms("10:00:00"))).toBe(3000); // A: 2,000; B: 3,000
+  });
+
+  it("counts a record in proportion to its overlap", () => {
+    expect(records(["A", "08:40:00", "09:20:00", 1000]).stepsIn(ms("09:00:00"), ms("09:40:00"))).toBe(500);
+  });
+
+  it("counts a zero-length record inside the window whole", () => {
+    expect(records(["A", "09:10:00", "09:10:00", 30]).stepsIn(ms("09:00:00"), ms("09:40:00"))).toBe(30);
+  });
+
+  it("finds a long record that starts well before the window", () => {
+    const r = records(["A", "05:00:00", "10:00:00", 3000], ["A", "09:50:00", "09:55:00", 10]);
+    expect(r.stepsIn(ms("09:00:00"), ms("09:30:00"))).toBe(300);
+  });
+
+  it("is null when no record overlaps", () => {
+    const r = records(["A", "07:00:00", "08:00:00", 100], ["A", "09:40:00", "10:00:00", 100]);
+    expect(r.stepsIn(ms("09:00:00"), ms("09:40:00"))).toBeNull();
+  });
+
+  it("estimates 500 walks among 200,000 records in under a second", () => {
+    const r = new StepRecords();
+    const start = wallMs("2024-01-01 00:00:00");
+    const span = 2 * 365 * 24 * 3_600_000;
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 200_000; i++) {
+      const s = start + Math.floor(random() * span);
+      r.add(i % 2 ? "Phone" : "Watch", s, s + 600_000, 100);
+    }
+    const t0 = performance.now();
+    for (let i = 0; i < 500; i++) {
+      const s = start + Math.floor((i / 500) * span);
+      r.stepsIn(s, s + 2_400_000);
+    }
+    expect(performance.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe("HealthAggregator step records", () => {
+  it("keeps each step record for workout estimates", () => {
+    const agg = new HealthAggregator();
+    agg.add(steps("Phone", `${D} 09:00:00`, `${D} 09:10:00`, 400));
+    expect(agg.steps.stepsIn(wallMs(`${D} 09:00:00`), wallMs(`${D} 09:10:00`))).toBe(400);
+  });
+
+  it("learns which sources are devices from their step records only", () => {
+    const agg = new HealthAggregator();
+    agg.add(steps("My Watch", `${D} 09:00:00`, `${D} 09:10:00`, 400, true, "Apple Watch"));
+    agg.add(steps("My Phone", `${D} 09:00:00`, `${D} 09:10:00`, 400, false, "iPhone"));
+    agg.add(steps("App", `${D} 09:00:00`, `${D} 09:10:00`, 400));
+    agg.add({ kind: "quantity", type: "distance", source: "Strava", watch: false, device: "iPhone", start: `${D} 09:00:00`, end: `${D} 09:10:00`, value: 1, unit: "km" });
+    expect(agg.devices).toEqual(new Map([["My Watch", "Apple Watch"], ["My Phone", "iPhone"]]));
+  });
+});
+
+it("treats walks, runs and hikes as on foot", () => {
+  expect([...ON_FOOT].sort()).toEqual(["Hiking", "Running", "Walking"]);
 });

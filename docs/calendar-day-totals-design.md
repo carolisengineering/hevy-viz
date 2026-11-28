@@ -1,6 +1,6 @@
 # Day totals on the calendar (Apple Health, part 3a): design
 
-**Status:** proposed 2026-11-26. Approved 2026-11-26.
+**Status:** implemented in PR #24, merged 2026-11-27. Proposed and approved 2026-11-26.
 **Scope:** one small PR. The first half of Apple Health project 3 ("All activity on the calendar"); 3b, Health workouts on the calendar, follows.
 Choices are the author's unless marked as the owner's.
 

@@ -92,3 +92,30 @@ describe("CalendarMonth with Health data", () => {
     expect(html).not.toContain("steps-");
   });
 });
+
+describe("CalendarMonth with other workouts", () => {
+  const health = healthByDay([{ date: "2026-11-03", steps: 12000 }]);
+  const otherWorkouts = new Map([
+    ["2026-11-04", 1],
+    ["2026-11-03", 2],
+  ]);
+  const marked = renderToStaticMarkup(<CalendarMonth month={november} selected="2026-11-03" health={health} otherWorkouts={otherWorkouts} />);
+
+  it("dashes and links a rest day with a workout, and reads it out", () => {
+    const cell = cellFor(marked, "2026-11-04");
+    expect(cell).toContain('class="day-dash"');
+    expect(cell).toContain('<a href="#/calendar/2026-11-04"');
+    expect(cell).toContain('aria-label="Wed, Nov 4, 2026: no sessions, 1 other workout"');
+  });
+
+  it("counts a training day's other workouts", () => {
+    const cell = cellFor(marked, "2026-11-03");
+    expect(cell).toContain('class="day-dash"');
+    expect(cell).toContain("20 sets, 12,000 steps, 2 other workouts");
+  });
+
+  it("draws no dash on a day without one, or without the prop", () => {
+    expect(cellFor(marked, "2026-11-05")).not.toContain("day-dash");
+    expect(renderToStaticMarkup(<CalendarMonth month={november} selected="2026-11-03" health={health} />)).not.toContain("day-dash");
+  });
+});

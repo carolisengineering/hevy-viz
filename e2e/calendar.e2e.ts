@@ -66,7 +66,7 @@ test("picks a day and goes back", async ({ page }) => {
 test("opens a bookmarked day", async ({ page }) => {
   await page.goto("/#/calendar/2024-11-18");
   await expect(panelHeading(page)).toHaveText("Mon, Nov 18, 2024");
-  await expect(page.locator(".day-workout h4").first()).toHaveText("Upper A");
+  await expect(page.locator(".day-workout:not(.day-health) h4").first()).toHaveText("Upper A");
 });
 
 test("places the panel under its month on a phone", async ({ page }) => {
@@ -146,11 +146,23 @@ const localDay = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 
 const shiftDay = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 const sampleTrainingDays = new Set(sample.workouts.map((w) => localDay(new Date(w.start_time))));
 const lastSampleTrainingDay = [...sampleTrainingDays].sort().at(-1)!;
+const sampleHealthWorkouts = readHealthSample().workouts ?? [];
+/** Days with a sample workout of their own (anything but a session recording). */
+const sampleWorkoutDays = new Set(sampleHealthWorkouts.filter((w) => w.type !== "FunctionalStrengthTraining").map((w) => localDay(new Date(w.start))));
 
 test("shades days by steps on the demo", async ({ page }) => {
   await page.goto("/#/calendar");
   await page.click('button[role=radio]:has-text("90 days")');
-  await expect(page.locator(".step-legend li")).toHaveText(["under 5,000", "5,000–7,499", "7,500–9,999", "10,000–14,999", "15,000–19,999", "20,000+", "no data"]);
+  await expect(page.locator(".step-legend li")).toHaveText([
+    "under 5,000",
+    "5,000–7,499",
+    "7,500–9,999",
+    "10,000–14,999",
+    "15,000–19,999",
+    "20,000+",
+    "no data",
+    "dash = other workout",
+  ]);
   const steps = new Map(readHealthSample().days.map((d) => [d.date, d.steps]));
   const cells = await page
     .locator("table.calendar-month td[data-day]:not(.outside)")
@@ -178,7 +190,7 @@ test("hatches days after the export", async ({ page }) => {
 test("picks a rest day with Health data", async ({ page }) => {
   const restDay = readHealthSample()
     .days.map((d) => d.date)
-    .filter((d) => d < lastSampleTrainingDay && !sampleTrainingDays.has(d))
+    .filter((d) => d < lastSampleTrainingDay && !sampleTrainingDays.has(d) && !sampleWorkoutDays.has(d))
     .at(-1)!;
   await page.goto("/#/calendar");
   await page.locator(`td[data-day="${restDay}"] a`).click();
@@ -271,4 +283,66 @@ test("fits the legend on a phone", async ({ page }) => {
   await page.goto("/#/calendar");
   await expect(page.locator(".step-legend")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+// Health workouts on the calendar: the dash, the listing, and the Watch's calories on sessions.
+
+test("marks and lists a walk", async ({ page }) => {
+  const walkDay = sampleHealthWorkouts
+    .filter((w) => w.type === "Walking" && w.steps !== undefined)
+    .map((w) => localDay(new Date(w.start)))
+    .filter((d) => d < lastSampleTrainingDay && d > shiftDay(lastSampleTrainingDay, -60) && !sampleTrainingDays.has(d))
+    .at(-1)!;
+  await page.goto("/#/calendar");
+  const cell = page.locator(`td[data-day="${walkDay}"]`);
+  await expect(cell.locator(".day-dash")).toHaveCount(1);
+  await expect(cell.locator("a")).toHaveAttribute("aria-label", /1 other workout$/);
+  await cell.locator("a").click();
+  const walk = page.locator(".day-panel .day-health");
+  await expect(walk.locator("h4")).toHaveText("Walk");
+  await expect(walk).toContainText(/about [\d,]+ steps/);
+  await expect(page.locator(".day-panel")).not.toContainText("Rest day.");
+});
+
+test("shows the Watch's calories on a lifting session", async ({ page }) => {
+  await page.goto(`/#/calendar/${lastSampleTrainingDay}`);
+  await expect(page.locator(".day-panel .day-workout").first()).toContainText(/ · \d+ kcal/);
+  await expect(page.locator(".day-panel")).not.toContainText("Functional strength");
+});
+
+test("keeps the summary line the same", async ({ page }) => {
+  await page.goto("/#/calendar");
+  await expect(page.locator(".day-dash").first()).toBeVisible();
+  const withWorkouts = await page.locator(".calendar-summary").textContent();
+  await page.unrouteAll({ behavior: "wait" });
+  await serveSynced(page, null);
+  await serveHealth(page, null);
+  // Without a health file the app falls back to the health sample, so drop its workouts instead.
+  const noWorkouts = readHealthSample();
+  delete noWorkouts.workouts;
+  await serveHealth(page, noWorkouts);
+  await page.reload();
+  await expect(page.locator("table.calendar-month").first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator(".day-dash")).toHaveCount(0);
+  await expect(page.locator(".calendar-summary")).toHaveText(withWorkouts!);
+});
+
+test("shows no workouts beside a real export", async ({ page }) => {
+  const health = readHealthSample();
+  health.source = "apple-health";
+  await serveHealth(page, health);
+  await openSettled(page);
+  await expect(page.locator(".day-dash")).toHaveCount(0);
+  await expect(page.locator(".day-health")).toHaveCount(0);
+});
+
+test("loads an old health.json without workouts", async ({ page }) => {
+  const health = readHealthSample();
+  delete health.workouts;
+  await serveHealth(page, health);
+  await openSettled(page);
+  await expect(shadedCells(page).first()).toBeVisible();
+  await expect(page.locator(".day-dash")).toHaveCount(0);
+  await expect(page.locator(".step-legend li").last()).toHaveText("no data");
 });

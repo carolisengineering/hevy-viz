@@ -106,6 +106,7 @@ The owner picked approach 1 *(owner, 2026-11-25)*.
 - Round steps, calories, exercise minutes and sleep minutes to whole numbers, and kilometers to two decimals.
 - `export_date` comes from the export's `ExportDate` element. The dashboard shows it as "Apple Health data as of …".
 - The `source` field allows a generated sample (`"sample"`), as with `HevyDataset`.
+  - *Changed 2026-11-28:* `data/health.json` now also holds `workouts`, the export's workouts other than Hevy's copies (see `docs/health-workouts-calendar-design.md`). Files from before still load, with no workouts.
 
 ## The Activity tab
 

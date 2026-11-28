@@ -26,7 +26,10 @@ import {
   stretchDates,
   stretchValue,
   valueUnit,
+  workoutAppText,
+  formatWorkoutDetail,
 } from "./format";
+import type { HealthWorkout } from "./core/types";
 
 describe("format", () => {
   it("names a month with its year", () => {
@@ -261,5 +264,36 @@ describe("stepBandLabel", () => {
       "15,000–19,999",
       "20,000+",
     ]);
+  });
+});
+
+describe("health workout text", () => {
+  const walk: HealthWorkout = {
+    type: "Walking",
+    app: "Apple Watch",
+    start: "2026-11-19T13:45:00.000Z",
+    end: "2026-11-19T14:27:00.000Z",
+    minutes: 42,
+    distance_km: 3.38,
+    steps: 4600,
+    kcal: 190,
+  };
+
+  it("lists time, length, distance, steps and kcal", () => {
+    expect(formatWorkoutDetail(walk, "lb", "America/Chicago")).toBe("7:45 AM · 42 min · 2.1 mi · about 4,600 steps · 190 kcal");
+    expect(formatWorkoutDetail(walk, "kg", "America/Chicago")).toBe("7:45 AM · 42 min · 3.4 km · about 4,600 steps · 190 kcal");
+  });
+
+  it("leaves out what a workout doesn't have", () => {
+    const { kcal: _kcal, ...strava } = walk;
+    expect(formatWorkoutDetail({ ...strava, app: "Strava" }, "lb", "UTC")).toBe("1:45 PM · 42 min · 2.1 mi · about 4,600 steps");
+    const yoga: HealthWorkout = { type: "Yoga", app: "Lose It!", start: walk.start, end: walk.end, minutes: 75, kcal: 120 };
+    expect(formatWorkoutDetail(yoga, "lb", "UTC")).toBe("1:45 PM · 1 h 15 min · 120 kcal");
+  });
+
+  it("names the app, and marks Lose It! entries as logged", () => {
+    expect(workoutAppText("Apple Watch")).toBe("Apple Watch");
+    expect(workoutAppText("Strava")).toBe("Strava");
+    expect(workoutAppText("Lose It!")).toBe("logged in Lose It!");
   });
 });

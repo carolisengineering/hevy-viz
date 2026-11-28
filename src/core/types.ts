@@ -62,4 +62,17 @@ export interface HealthDataset {
   imported_at: string; // ISO instant
   export_date: string; // "YYYY-MM-DD"
   days: HealthDay[]; // ascending by date
+  workouts?: HealthWorkout[]; // ascending by start; missing in files from before workouts were imported
+}
+
+/** One workout from Apple Health, other than Hevy's own copies. A figure with no data is left out, never 0. */
+export interface HealthWorkout {
+  type: string; // HKWorkoutActivityType name without its prefix, e.g. "Walking"
+  app: string; // "Apple Watch" for any Watch source, else the source app's name; never a device name
+  start: string; // ISO instant (UTC)
+  end: string; // ISO instant (UTC)
+  minutes: number; // one decimal
+  kcal?: number; // whole
+  distance_km?: number; // two decimals
+  steps?: number; // estimated, rounded to 100; walks, runs and hikes only
 }

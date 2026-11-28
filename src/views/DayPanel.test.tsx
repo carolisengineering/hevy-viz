@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dayEntries } from "../core/calendar";
 import { dataset, template, workout } from "../core/testkit";
 import { buildTraining } from "../core/training";
-import type { HealthDay } from "../core/types";
+import type { HealthDay, HealthWorkout } from "../core/types";
 import { DayPanel } from "./DayPanel";
 
 const lifts = ["bench", "squat", "row", "ohp", "deadlift", "curl"];
@@ -66,5 +66,52 @@ describe("DayPanel with Health totals", () => {
     const rest = render("2026-11-04", { date: "2026-11-04", steps: 14000 });
     expect(rest).toContain('<p class="day-totals">14,000 steps</p>');
     expect(rest).toContain("Rest day.");
+  });
+});
+
+describe("DayPanel with health workouts", () => {
+  const walk: HealthWorkout = {
+    type: "Walking",
+    app: "Apple Watch",
+    start: "2026-11-03T08:00:00.000Z",
+    end: "2026-11-03T08:42:00.000Z",
+    minutes: 42,
+    distance_km: 3.38,
+    steps: 4600,
+    kcal: 190,
+  };
+  const withWorkouts = (day: string, healthWorkouts: HealthWorkout[], sessionKcal?: ReadonlyMap<string, number>) =>
+    renderToStaticMarkup(
+      <DayPanel day={day} entries={dayEntries(training, day, "UTC")} unit="kg" timeZone="UTC" healthWorkouts={healthWorkouts} sessionKcal={sessionKcal} />,
+    );
+
+  it("lists a walk before a later Hevy session, with its detail and app", () => {
+    const panel = withWorkouts("2026-11-03", [walk]);
+    expect(panel).toContain('<article class="day-workout day-health"><h4>Walk</h4>');
+    expect(panel).toContain("8:00 AM · 42 min · 3.4 km · about 4,600 steps · 190 kcal");
+    expect(panel).toContain('<p class="quiet">Apple Watch</p>');
+    expect(panel.indexOf("Walk")).toBeLessThan(panel.indexOf("Workout a"));
+  });
+
+  it("orders a Hevy session before a later health workout", () => {
+    const evening = { ...walk, start: "2026-11-03T19:00:00.000Z", end: "2026-11-03T19:42:00.000Z" };
+    const panel = withWorkouts("2026-11-03", [evening]);
+    expect(panel.indexOf("Workout a")).toBeLessThan(panel.indexOf("<h4>Walk</h4>"));
+  });
+
+  it("adds the Watch's calories to a matched session", () => {
+    expect(withWorkouts("2026-11-03", [], new Map([["a", 310]]))).toContain("3:00 PM · 1 h · 310 kcal");
+    expect(withWorkouts("2026-11-03", [])).not.toContain("kcal");
+  });
+
+  it("lists a walk-only day instead of saying rest day", () => {
+    const panel = withWorkouts("2026-11-04", [{ ...walk, start: "2026-11-04T08:00:00.000Z", end: "2026-11-04T08:42:00.000Z" }]);
+    expect(panel).toContain("<h4>Walk</h4>");
+    expect(panel).not.toContain("Rest day.");
+  });
+
+  it("marks Lose It! entries as logged", () => {
+    const yoga: HealthWorkout = { type: "Yoga", app: "Lose It!", start: "2026-11-04T08:00:00.000Z", end: "2026-11-04T09:00:00.000Z", minutes: 60, kcal: 120 };
+    expect(withWorkouts("2026-11-04", [yoga])).toContain("logged in Lose It!");
   });
 });

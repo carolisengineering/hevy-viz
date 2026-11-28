@@ -72,6 +72,25 @@
   height: 26px;
   margin: 0 auto 2px;
 }
+/* A day with another workout (from Apple Health): a short ink dash under its dot. Every day
+   gets the footer while dashes are shown, so weeks keep one height. */
+.day-foot {
+  display: block;
+  height: 5px;
+}
+.day-dash,
+.legend-dash {
+  display: block;
+  width: 14px;
+  height: 2.5px;
+  margin: 0 auto;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.legend-dash {
+  display: inline-block;
+  margin: 0;
+}
 .day-dot circle {
   fill: var(--ink);
 }

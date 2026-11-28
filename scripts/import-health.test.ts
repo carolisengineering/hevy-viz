@@ -31,6 +31,32 @@ describe("npm run health", () => {
     );
   }, 30_000);
 
+  it("lists each workout app with its count after an import, so a device's name would show at once", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "import-health-"));
+    try {
+      await mkdir(join(dir, "src/apple_health_export"), { recursive: true });
+      const workout = (source: string, hour: string) =>
+        `<Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="30" durationUnit="min" sourceName="${source}" startDate="2025-03-04 ${hour}:00:00 -0600" endDate="2025-03-04 ${hour}:30:00 -0600">\n</Workout>`;
+      const xml = [
+        "<HealthData>",
+        `<ExportDate value="2026-11-25 10:30:00 -0600"/>`,
+        `<Record type="HKQuantityTypeIdentifierStepCount" sourceName="Test Watch" unit="count" startDate="2025-03-04 09:00:00 -0600" endDate="2025-03-04 09:10:00 -0600" value="412"/>`,
+        workout("Strava", "07"),
+        workout("Gentler Streak", "08"),
+        workout("Strava", "12"),
+        "</HealthData>",
+      ].join("\n");
+      await writeFile(join(dir, "src/apple_health_export/export.xml"), xml);
+      const zip = join(dir, "export.zip");
+      expect(spawnSync("zip", ["-qr", zip, "apple_health_export"], { cwd: join(dir, "src") }).status).toBe(0);
+      const r = run([zip], { HEALTH_OUT: join(dir, "health.json") });
+      expect(r.status).toBe(0);
+      expect(r.stdout.trim().split("\n").at(-1)).toBe("Workouts: 3 (Strava 2, Gentler Streak 1)");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   describe("refuses to write an export it can't use", () => {
     const refuse = async (xml: string, message: string) => {
       const dir = await mkdtemp(join(tmpdir(), "import-health-"));

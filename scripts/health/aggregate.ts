@@ -1,8 +1,11 @@
 import type { HealthDay } from "../../src/core/types.ts";
 
+/** The kind of the person's own device a record came from; its name is never kept. */
+export type DeviceKind = "Apple Watch" | "iPhone";
+
 /** One parsed record or summary; times are wall time "YYYY-MM-DD HH:MM:SS" (offset dropped). */
 export type HealthRecord =
-  | { kind: "quantity"; type: "steps" | "distance"; source: string; watch: boolean; start: string; end: string; value: number; unit: string }
+  | { kind: "quantity"; type: "steps" | "distance"; source: string; watch: boolean; device?: DeviceKind; start: string; end: string; value: number; unit: string }
   | { kind: "sleep"; source: string; start: string; end: string; asleep: boolean }
   | { kind: "summary"; date: string; activeEnergy: number; activeEnergyUnit: string; exerciseMin: number };
 
@@ -82,11 +85,80 @@ export function toKilocalories(value: number, unit: string): number {
 
 type QuantityType = "steps" | "distance";
 
+/** Workout types whose steps are estimated. Steps during yoga or a swim mean little. */
+export const ON_FOOT: ReadonlySet<string> = new Set(["Walking", "Running", "Hiking"]);
+
+interface SourceSteps {
+  starts: number[];
+  ends: number[];
+  values: number[];
+  /** Indexes in start order; rebuilt after an add. */
+  order: Int32Array | null;
+  longest: number;
+}
+
+/** Every step record, per source, as wall-ms intervals, for estimating a workout's steps. */
+export class StepRecords {
+  private readonly sources = new Map<string, SourceSteps>();
+
+  add(source: string, startMs: number, endMs: number, value: number): void {
+    let s = this.sources.get(source);
+    if (!s) this.sources.set(source, (s = { starts: [], ends: [], values: [], order: null, longest: 0 }));
+    s.starts.push(startMs);
+    s.ends.push(endMs);
+    s.values.push(value);
+    s.order = null;
+    s.longest = Math.max(s.longest, endMs - startMs);
+  }
+
+  /** Largest per-source total of steps inside [startMs, endMs), each record counted in proportion to its overlap; null when no record overlaps. */
+  stepsIn(startMs: number, endMs: number): number | null {
+    let best: number | null = null;
+    for (const s of this.sources.values()) {
+      const order = s.order ?? (s.order = Int32Array.from(s.starts.keys()).sort((a, b) => s.starts[a]! - s.starts[b]!));
+      // First record that could reach into the window: none longer than `longest` starts earlier.
+      let lo = 0;
+      let hi = order.length;
+      const from = startMs - s.longest;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (s.starts[order[mid]!]! < from) lo = mid + 1;
+        else hi = mid;
+      }
+      let total = 0;
+      let overlapped = false;
+      for (let k = lo; k < order.length; k++) {
+        const i = order[k]!;
+        const rs = s.starts[i]!;
+        if (rs >= endMs) break;
+        const re = s.ends[i]!;
+        if (re <= rs) {
+          if (rs >= startMs) {
+            total += s.values[i]!;
+            overlapped = true;
+          }
+          continue;
+        }
+        const overlap = Math.min(re, endMs) - Math.max(rs, startMs);
+        if (overlap <= 0) continue;
+        total += (s.values[i]! * overlap) / (re - rs);
+        overlapped = true;
+      }
+      if (overlapped && (best === null || total > best)) best = total;
+    }
+    return best;
+  }
+}
+
 export class HealthAggregator {
   private readonly quantities: Record<QuantityType, Map<string, Map<string, number>>> = { steps: new Map(), distance: new Map() };
   private readonly watchDays = new Set<string>();
   private readonly summaries = new Map<string, { kcal: number; exerciseMin: number }>();
   private readonly asleep: Interval[] = [];
+  /** Step records kept whole, for workout step estimates. */
+  readonly steps = new StepRecords();
+  /** Source name → device kind, from step records, which only the person's devices write with a device. Device names hold the person's name. */
+  readonly devices = new Map<string, DeviceKind>();
 
   add(record: HealthRecord): void {
     if (record.kind === "quantity") {
@@ -96,6 +168,8 @@ export class HealthAggregator {
       let hours = bySource.get(record.source);
       if (!hours) bySource.set(record.source, (hours = new Map()));
       for (const [hour, share] of splitByHour(startMs, wallMs(record.end), value)) hours.set(hour, (hours.get(hour) ?? 0) + share);
+      if (record.type === "steps") this.steps.add(record.source, startMs, wallMs(record.end), value);
+      if (record.type === "steps" && record.device) this.devices.set(record.source, record.device);
       if (record.watch) this.watchDays.add(isoDate(startMs));
     } else if (record.kind === "sleep") {
       if (record.asleep) {

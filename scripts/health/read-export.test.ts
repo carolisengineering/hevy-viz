@@ -23,6 +23,7 @@ describe("parseLine", () => {
       type: "steps",
       source: "Test Watch",
       watch: true,
+      device: "Apple Watch",
       start: "2025-03-04 09:00:00",
       end: "2025-03-04 09:10:00",
       value: 412,
@@ -33,6 +34,12 @@ describe("parseLine", () => {
   it("marks an iPhone or deviceless record as not Watch", () => {
     expect(parseLine(step(device("iPhone")))).toMatchObject({ watch: false });
     expect(parseLine(step())).toMatchObject({ watch: false });
+  });
+
+  it("names the device a record came from: Apple Watch, iPhone, or none", () => {
+    expect(parseLine(step(device("iPhone")))).toMatchObject({ device: "iPhone" });
+    expect(parseLine(step(device("iPad")))).not.toHaveProperty("device");
+    expect(parseLine(step())).not.toHaveProperty("device");
   });
 
   it("parses self-closing tags and tags that open children", () => {
@@ -113,7 +120,7 @@ describe("importLines", () => {
     ` ${sleepLine("HKCategoryValueSleepAnalysisAsleepCore")}`,
     ` ${sleepLine("HKCategoryValueSleepAnalysisInBed")}`,
     ` <Record type="HKQuantityTypeIdentifierHeartRate" unit="count/min" startDate="2025-03-04 09:00:00 -0600" endDate="2025-03-04 09:00:00 -0600" value="60"/>`,
-    ` <Workout workoutActivityType="x" duration="30">`,
+    ` <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="30" durationUnit="min" sourceName="Hevy" startDate="2025-03-04 18:00:00 -0600" endDate="2025-03-04 18:30:00 -0600">`,
     `  <MetadataEntry key="k" value="v"/>`,
     ` </Workout>`,
     ` <ActivitySummary dateComponents="2025-03-04" activeEnergyBurned="500" activeEnergyBurnedUnit="kcal" appleExerciseTime="30"/>`,
@@ -127,8 +134,76 @@ describe("importLines", () => {
       imported_at: "2026-11-25T17:00:00.000Z",
       export_date: "2026-11-25",
       days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420 }],
+      workouts: [],
     });
     expect(progress.at(-1)).toBe(doc.length);
+  });
+
+  it("adds the export's workouts", async () => {
+    const walk = [
+      ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="40" durationUnit="min" sourceName="Strava" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600">`,
+      `  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600" sum="150" unit="Cal"/>`,
+      ` </Workout>`,
+    ];
+    const dataset = await importLines(gen([...doc, ...walk]), new Date("2026-11-25T17:00:00Z"));
+    expect(dataset.workouts).toEqual([
+      { type: "Walking", app: "Strava", start: "2025-03-04T13:00:00.000Z", end: "2025-03-04T13:40:00.000Z", minutes: 40, kcal: 150 },
+    ]);
+  });
+
+  it("saves workouts from the person's own devices without the devices' names", async () => {
+    // Device names hold the owner's name in any language, or whatever they renamed the device to.
+    const sources = ["Apple Watch von Test Person", "Test Person’s Watch", "Test Person’s iPhone"];
+    const models = ["Watch", "Watch", "iPhone"];
+    const lines = sources.flatMap((source, i) => [
+      ` <Record type="HKQuantityTypeIdentifierStepCount" sourceName="${source}" ${device(models[i]!)} unit="count" startDate="2025-03-04 09:00:00 -0600" endDate="2025-03-04 09:10:00 -0600" value="10"/>`,
+      ` <Workout workoutActivityType="HKWorkoutActivityTypeYoga" duration="30" durationUnit="min" sourceName="${source}" startDate="2025-03-04 1${i}:00:00 -0600" endDate="2025-03-04 1${i}:30:00 -0600">`,
+      ` </Workout>`,
+    ]);
+    const dataset = await importLines(gen([...doc, ...lines]), new Date("2026-11-25T17:00:00Z"));
+    expect(dataset.workouts!.map((w) => w.app)).toEqual(["Apple Watch", "Apple Watch", "iPhone"]);
+    expect(JSON.stringify(dataset)).not.toContain("Test Person");
+  });
+
+  it("keeps an app's name even when its distance records name the iPhone", async () => {
+    // Only step records identify devices: apps that write distance can tag it with the phone they ran on.
+    const lines = [
+      ` <Record type="HKQuantityTypeIdentifierDistanceWalkingRunning" sourceName="Strava" ${device("iPhone")} unit="km" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600" value="3"/>`,
+      ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="40" durationUnit="min" sourceName="Strava" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600">`,
+      ` </Workout>`,
+    ];
+    const dataset = await importLines(gen([...doc, ...lines]), new Date("2026-11-25T17:00:00Z"));
+    expect(dataset.workouts![0]!.app).toBe("Strava");
+  });
+
+  it("estimates steps for walks only, rounded to 100", async () => {
+    const at = (time: string) => `2025-03-05 ${time} -0600`;
+    const stepRecord = (start: string, end: string, value: number) =>
+      ` <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Phone" unit="count" startDate="${at(start)}" endDate="${at(end)}" value="${value}"/>`;
+    const workout = (type: string, start: string, end: string) => [
+      ` <Workout workoutActivityType="HKWorkoutActivityType${type}" duration="40" durationUnit="min" sourceName="Strava" startDate="${at(start)}" endDate="${at(end)}">`,
+      ` </Workout>`,
+    ];
+    const dataset = await importLines(
+      gen([
+        ...doc,
+        stepRecord("07:00:00", "07:20:00", 2000),
+        stepRecord("07:20:00", "07:40:00", 2040),
+        ...workout("Walking", "07:00:00", "07:40:00"),
+        ...workout("Yoga", "07:00:00", "07:40:00"),
+        ...workout("Walking", "12:00:00", "12:40:00"),
+      ]),
+      new Date("2026-11-25T17:00:00Z"),
+    );
+    const [walk, yoga, laterWalk] = dataset.workouts!;
+    expect(walk).toMatchObject({ type: "Walking", steps: 4000 });
+    expect(yoga).not.toHaveProperty("steps");
+    expect(laterWalk).not.toHaveProperty("steps");
+  });
+
+  it("gives a workout's parse error its line number", async () => {
+    const bad = ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" sourceName="Strava" startDate="soon" endDate="later">`;
+    await expect(importLines(gen([doc[0]!, bad]), new Date())).rejects.toThrow(/line 2.*Workout.*date/i);
   });
 
   it("refuses an export with no ExportDate line, naming no values", async () => {
