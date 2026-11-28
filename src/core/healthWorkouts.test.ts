@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import sampleHealthJson from "../../public/data/sample-health.json";
+import sampleHevyJson from "../../public/data/sample.json";
 import { matchHealthWorkouts, workoutName } from "./healthWorkouts";
 import { workout } from "./testkit";
-import type { HealthWorkout, HevyWorkout } from "./types";
+import type { HealthDataset, HealthWorkout, HevyDataset, HevyWorkout } from "./types";
 
 const UTC = "UTC";
 const LA = "America/Los_Angeles";
@@ -124,5 +126,28 @@ describe("workoutName", () => {
     expect(workoutName("HighIntensityIntervalTraining")).toBe("High-intensity intervals");
     expect(workoutName("PreparationAndRecovery")).toBe("Recovery");
     expect(workoutName("Curling")).toBe("Workout");
+  });
+});
+
+describe("the sample's workouts", () => {
+  const health = sampleHealthJson as HealthDataset;
+  const hevy = sampleHevyJson as HevyDataset;
+  const workouts = health.workouts ?? [];
+  const m = matchHealthWorkouts(workouts, hevy.workouts, UTC);
+  const listedSet = new Set(listed(m));
+
+  it("has walks, yoga, swims and session recordings", () => {
+    expect(new Set(workouts.map((w) => w.type))).toEqual(new Set(["Walking", "Yoga", "Swimming", "FunctionalStrengthTraining"]));
+  });
+
+  it("hides every recording and lists everything else", () => {
+    for (const w of workouts) expect(listedSet.has(w)).toBe(w.type !== "FunctionalStrengthTraining");
+  });
+
+  it("gives kcal to every sample session from the Watch start", () => {
+    const fromWatch = hevy.workouts.filter((h) => h.start_time >= "2025-06-02");
+    expect(fromWatch.length).toBeGreaterThan(100);
+    for (const h of fromWatch) expect(m.sessionKcal.has(h.id)).toBe(true);
+    expect(hevy.workouts.filter((h) => m.sessionKcal.has(h.id))).toHaveLength(fromWatch.length);
   });
 });

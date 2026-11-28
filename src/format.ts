@@ -1,7 +1,7 @@
 // Display formatting shared by every view, the chart and its table.
 import { parseDay } from "./core/dates";
 import { MEASURES, STEP_BAND_FLOORS, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
-import type { HealthDay } from "./core/types";
+import type { HealthDay, HealthWorkout } from "./core/types";
 import { METRIC_LABEL, type MetricId, type ProgressPoint } from "./core/progress";
 
 // Days are UTC midnights (see core/dates), so format in UTC to keep the same date.
@@ -181,6 +181,18 @@ export function formatHealth(measure: MeasureId, value: number, unit: Unit): str
     }
   }
 }
+
+/** "7:45 AM · 42 min · 2.1 mi · about 4,600 steps · 190 kcal": only the parts the workout has. */
+export function formatWorkoutDetail(w: HealthWorkout, unit: Unit, timeZone: string): string {
+  const parts = [formatClock(w.start, timeZone), formatMinutes(w.minutes)];
+  if (w.distance_km !== undefined) parts.push(formatHealth("distance", w.distance_km, unit));
+  if (w.steps !== undefined) parts.push(`about ${formatCount(w.steps)} steps`);
+  if (w.kcal !== undefined) parts.push(formatHealth("calories", w.kcal, unit));
+  return parts.join(" · ");
+}
+
+/** "Apple Watch", "Strava", or "logged in Lose It!": Lose It! entries were typed in by hand. */
+export const workoutAppText = (app: string): string => (app === "Lose It!" ? "logged in Lose It!" : app);
 
 const DAY_TOTAL_SUFFIX: Record<MeasureId, string> = { steps: " steps", distance: "", exercise: " exercise", calories: "", sleep: " sleep" };
 
