@@ -1,6 +1,6 @@
 // Turns an Apple Health export into data/health.json (git-ignored, never built into dist/).
 // Usage: npm run health -- <path to export.zip>
-// Reads only apple_health_export/export.xml from the zip. Prints dates and counts, never measured values.
+// Reads only apple_health_export/export.xml from the zip. Prints dates, counts and workout app names, never measured values.
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { HEALTH_DATA_FILE } from "../plugins/personal-data.ts";
@@ -44,6 +44,11 @@ try {
     const dates = dataset.days.filter((d) => d[key] !== undefined).map((d) => d.date);
     console.log(`${label}: ${dates.length > 0 ? `${dates[0]} to ${dates[dates.length - 1]}` : "none"}`);
   }
+  // App names, most workouts first: a device name here (which can hold a person's name) would show at once.
+  const apps = new Map<string, number>();
+  for (const w of dataset.workouts ?? []) apps.set(w.app, (apps.get(w.app) ?? 0) + 1);
+  const byCount = [...apps].sort((a, b) => b[1] - a[1]).map(([app, n]) => `${app} ${count(n)}`);
+  console.log(`Workouts: ${count(dataset.workouts?.length ?? 0)}${byCount.length > 0 ? ` (${byCount.join(", ")})` : ""}`);
 } catch (error) {
   if (progressShown) process.stdout.write("\n");
   if (error instanceof ExportReadError) {

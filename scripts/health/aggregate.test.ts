@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { HealthDay } from "../../src/core/types.ts";
-import { HealthAggregator, ON_FOOT, StepRecords, wallMs, type HealthRecord } from "./aggregate.ts";
+import { HealthAggregator, ON_FOOT, StepRecords, wallMs, type DeviceKind, type HealthRecord } from "./aggregate.ts";
 
 const D = "2025-03-04";
-const steps = (source: string, start: string, end: string, value: number, watch = false): HealthRecord => ({
+const steps = (source: string, start: string, end: string, value: number, watch = false, device?: DeviceKind): HealthRecord => ({
   kind: "quantity",
   type: "steps",
   source,
   watch,
+  ...(device ? { device } : {}),
   start,
   end,
   value,
@@ -179,6 +180,15 @@ describe("HealthAggregator step records", () => {
     const agg = new HealthAggregator();
     agg.add(steps("Phone", `${D} 09:00:00`, `${D} 09:10:00`, 400));
     expect(agg.steps.stepsIn(wallMs(`${D} 09:00:00`), wallMs(`${D} 09:10:00`))).toBe(400);
+  });
+
+  it("learns which sources are devices from their step records only", () => {
+    const agg = new HealthAggregator();
+    agg.add(steps("My Watch", `${D} 09:00:00`, `${D} 09:10:00`, 400, true, "Apple Watch"));
+    agg.add(steps("My Phone", `${D} 09:00:00`, `${D} 09:10:00`, 400, false, "iPhone"));
+    agg.add(steps("App", `${D} 09:00:00`, `${D} 09:10:00`, 400));
+    agg.add({ kind: "quantity", type: "distance", source: "Strava", watch: false, device: "iPhone", start: `${D} 09:00:00`, end: `${D} 09:10:00`, value: 1, unit: "km" });
+    expect(agg.devices).toEqual(new Map([["My Watch", "Apple Watch"], ["My Phone", "iPhone"]]));
   });
 });
 

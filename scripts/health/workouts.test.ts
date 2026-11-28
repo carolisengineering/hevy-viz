@@ -48,6 +48,14 @@ describe("WorkoutReader", () => {
     expect(read(open("Walking", "Gentler Streak", WATCH), `</Workout>`).workouts[0]!.app).toBe("Gentler Streak");
   });
 
+  it("names a workout from a known device by the device's kind, whatever the device is called", () => {
+    const reader = new WorkoutReader();
+    for (const line of [open("Yoga", "Apple Watch de Test Person"), `</Workout>`, open("Walking", "Gentler Streak", WATCH), `</Workout>`]) reader.line(line);
+    const workouts = reader.workouts(undefined, new Map([["Apple Watch de Test Person", "Apple Watch"]]));
+    expect(workouts.map((w) => w.app)).toEqual(["Apple Watch", "Gentler Streak"]);
+    expect(JSON.stringify(workouts)).not.toContain("Test Person");
+  });
+
   it("drops Hevy's copies", () => {
     expect(read(open("TraditionalStrengthTraining", "Hevy"), stat("ActiveEnergyBurned", "300", "kcal"), `</Workout>`).workouts).toEqual([]);
   });

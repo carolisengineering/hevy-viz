@@ -2,7 +2,7 @@
 // is on one line; its children (statistics, events, routes) follow until
 // </Workout>, unless the start tag closes itself.
 import type { HealthWorkout } from "../../src/core/types.ts";
-import { ON_FOOT, toKilocalories, wallMs, type StepRecords } from "./aggregate.ts";
+import { ON_FOOT, toKilocalories, wallMs, type DeviceKind, type StepRecords } from "./aggregate.ts";
 import { DATE_TIME, attributes } from "./xml.ts";
 
 const KM_PER = { km: 1, mi: 1.609344, m: 0.001, yd: 0.0009144 } as const;
@@ -57,7 +57,7 @@ interface Open {
 export class WorkoutReader {
   private current: Open | null = null;
   /** Each finished workout with its wall-time start and end, for the step estimate. */
-  private readonly done: { workout: HealthWorkout; wallStart: string; wallEnd: string }[] = [];
+  private readonly done: { workout: HealthWorkout; source: string; wallStart: string; wallEnd: string }[] = [];
 
   /** Feed every line; returns true if the line belonged to a workout. */
   line(line: string): boolean {
@@ -79,9 +79,14 @@ export class WorkoutReader {
     return true;
   }
 
-  /** Finished non-Hevy workouts, sorted by start. With `steps`, walks, runs and hikes get an estimate, rounded to 100, when records cover them. */
-  workouts(steps?: StepRecords): HealthWorkout[] {
-    const out = this.done.map(({ workout, wallStart, wallEnd }) => {
+  /**
+   * Finished non-Hevy workouts, sorted by start. With `steps`, walks, runs and hikes get an estimate, rounded to 100, when records cover them.
+   * `devices` (source name → kind) names a workout from the person's own device by its kind, so the device's name, which holds theirs, is never kept.
+   */
+  workouts(steps?: StepRecords, devices?: ReadonlyMap<string, DeviceKind>): HealthWorkout[] {
+    const out = this.done.map(({ workout: read, source, wallStart, wallEnd }) => {
+      const device = devices?.get(source);
+      const workout = device ? { ...read, app: device } : read;
       if (!steps || !ON_FOOT.has(workout.type)) return workout;
       const estimate = steps.stepsIn(wallMs(wallStart), wallMs(wallEnd));
       return estimate === null ? workout : { ...workout, steps: Math.round(estimate / 100) * 100 };
@@ -112,7 +117,8 @@ export class WorkoutReader {
     const workout: HealthWorkout = {
       type: (tag.workoutActivityType ?? "").replace("HKWorkoutActivityType", ""),
       // The Watch's own workouts are named after the device ("<name>'s Apple Watch"); apps that record on the Watch keep their name.
-      // Device names may use a non-breaking space ("Apple\u00a0Watch"); \s matches any space.
+      // Device names may use a non-breaking space ("Apple\u00a0Watch"); \s matches any space. workouts() also maps every
+      // source known from step records to be a device, which covers renamed and other-language device names.
       app: WATCH_SOURCE.test(source) ? "Apple Watch" : source,
       start,
       end,
@@ -120,6 +126,6 @@ export class WorkoutReader {
     };
     if (kcal != null) workout.kcal = Math.round(kcal);
     if (km != null) workout.distance_km = Math.round(km * 100) / 100;
-    this.done.push({ workout, wallStart: tag.startDate!.slice(0, 19), wallEnd: tag.endDate!.slice(0, 19) });
+    this.done.push({ workout, source, wallStart: tag.startDate!.slice(0, 19), wallEnd: tag.endDate!.slice(0, 19) });
   }
 }

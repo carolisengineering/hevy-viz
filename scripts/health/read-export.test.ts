@@ -23,6 +23,7 @@ describe("parseLine", () => {
       type: "steps",
       source: "Test Watch",
       watch: true,
+      device: "Apple Watch",
       start: "2025-03-04 09:00:00",
       end: "2025-03-04 09:10:00",
       value: 412,
@@ -33,6 +34,12 @@ describe("parseLine", () => {
   it("marks an iPhone or deviceless record as not Watch", () => {
     expect(parseLine(step(device("iPhone")))).toMatchObject({ watch: false });
     expect(parseLine(step())).toMatchObject({ watch: false });
+  });
+
+  it("names the device a record came from: Apple Watch, iPhone, or none", () => {
+    expect(parseLine(step(device("iPhone")))).toMatchObject({ device: "iPhone" });
+    expect(parseLine(step(device("iPad")))).not.toHaveProperty("device");
+    expect(parseLine(step())).not.toHaveProperty("device");
   });
 
   it("parses self-closing tags and tags that open children", () => {
@@ -142,6 +149,31 @@ describe("importLines", () => {
     expect(dataset.workouts).toEqual([
       { type: "Walking", app: "Strava", start: "2025-03-04T13:00:00.000Z", end: "2025-03-04T13:40:00.000Z", minutes: 40, kcal: 150 },
     ]);
+  });
+
+  it("saves workouts from the person's own devices without the devices' names", async () => {
+    // Device names hold the owner's name in any language, or whatever they renamed the device to.
+    const sources = ["Apple Watch von Test Person", "Test Person’s Watch", "Test Person’s iPhone"];
+    const models = ["Watch", "Watch", "iPhone"];
+    const lines = sources.flatMap((source, i) => [
+      ` <Record type="HKQuantityTypeIdentifierStepCount" sourceName="${source}" ${device(models[i]!)} unit="count" startDate="2025-03-04 09:00:00 -0600" endDate="2025-03-04 09:10:00 -0600" value="10"/>`,
+      ` <Workout workoutActivityType="HKWorkoutActivityTypeYoga" duration="30" durationUnit="min" sourceName="${source}" startDate="2025-03-04 1${i}:00:00 -0600" endDate="2025-03-04 1${i}:30:00 -0600">`,
+      ` </Workout>`,
+    ]);
+    const dataset = await importLines(gen([...doc, ...lines]), new Date("2026-11-25T17:00:00Z"));
+    expect(dataset.workouts!.map((w) => w.app)).toEqual(["Apple Watch", "Apple Watch", "iPhone"]);
+    expect(JSON.stringify(dataset)).not.toContain("Test Person");
+  });
+
+  it("keeps an app's name even when its distance records name the iPhone", async () => {
+    // Only step records identify devices: apps that write distance can tag it with the phone they ran on.
+    const lines = [
+      ` <Record type="HKQuantityTypeIdentifierDistanceWalkingRunning" sourceName="Strava" ${device("iPhone")} unit="km" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600" value="3"/>`,
+      ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="40" durationUnit="min" sourceName="Strava" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600">`,
+      ` </Workout>`,
+    ];
+    const dataset = await importLines(gen([...doc, ...lines]), new Date("2026-11-25T17:00:00Z"));
+    expect(dataset.workouts![0]!.app).toBe("Strava");
   });
 
   it("estimates steps for walks only, rounded to 100", async () => {

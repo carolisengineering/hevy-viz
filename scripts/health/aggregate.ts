@@ -1,8 +1,11 @@
 import type { HealthDay } from "../../src/core/types.ts";
 
+/** The kind of the person's own device a record came from; its name is never kept. */
+export type DeviceKind = "Apple Watch" | "iPhone";
+
 /** One parsed record or summary; times are wall time "YYYY-MM-DD HH:MM:SS" (offset dropped). */
 export type HealthRecord =
-  | { kind: "quantity"; type: "steps" | "distance"; source: string; watch: boolean; start: string; end: string; value: number; unit: string }
+  | { kind: "quantity"; type: "steps" | "distance"; source: string; watch: boolean; device?: DeviceKind; start: string; end: string; value: number; unit: string }
   | { kind: "sleep"; source: string; start: string; end: string; asleep: boolean }
   | { kind: "summary"; date: string; activeEnergy: number; activeEnergyUnit: string; exerciseMin: number };
 
@@ -154,6 +157,8 @@ export class HealthAggregator {
   private readonly asleep: Interval[] = [];
   /** Step records kept whole, for workout step estimates. */
   readonly steps = new StepRecords();
+  /** Source name → device kind, from step records, which only the person's devices write with a device. Device names hold the person's name. */
+  readonly devices = new Map<string, DeviceKind>();
 
   add(record: HealthRecord): void {
     if (record.kind === "quantity") {
@@ -164,6 +169,7 @@ export class HealthAggregator {
       if (!hours) bySource.set(record.source, (hours = new Map()));
       for (const [hour, share] of splitByHour(startMs, wallMs(record.end), value)) hours.set(hour, (hours.get(hour) ?? 0) + share);
       if (record.type === "steps") this.steps.add(record.source, startMs, wallMs(record.end), value);
+      if (record.type === "steps" && record.device) this.devices.set(record.source, record.device);
       if (record.watch) this.watchDays.add(isoDate(startMs));
     } else if (record.kind === "sleep") {
       if (record.asleep) {

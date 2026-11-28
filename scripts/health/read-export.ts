@@ -68,12 +68,14 @@ export function parseLine(line: string): ParsedLine | null {
     if (!text.startsWith(PREFIXES[type])) continue;
     const a = attributes(text);
     const unit = a.unit;
+    const model = /model:(Watch|iPhone)\b/.exec(a.device ?? "")?.[1];
     if (type === "steps" ? unit !== "count" : unit !== "km" && unit !== "mi") fail(type, `unit is not ${type === "steps" ? "count" : "km or mi"}`);
     return {
       kind: "quantity",
       type,
       source: a.sourceName ?? "",
       watch: /model:Watch/.test(a.device ?? ""),
+      ...(model ? { device: model === "Watch" ? ("Apple Watch" as const) : ("iPhone" as const) } : {}),
       start: wall(type, a.startDate),
       end: wall(type, a.endDate),
       value: num(type, "value", a.value),
@@ -105,7 +107,7 @@ export async function importLines(lines: AsyncIterable<string>, now: Date, onPro
   // Refuse rather than write a file the views can't use, or one that blanks a good import.
   if (!exportDate) throw new Error("The export has no export date, so nothing was written.");
   if (days.length === 0) throw new Error("The export has no days of data, so nothing was written.");
-  return { source: "apple-health", imported_at: now.toISOString(), export_date: exportDate, days, workouts: reader.workouts(aggregator.steps) };
+  return { source: "apple-health", imported_at: now.toISOString(), export_date: exportDate, days, workouts: reader.workouts(aggregator.steps, aggregator.devices) };
 }
 
 /** The lines of apple_health_export/export.xml inside `zipPath`, streamed through `unzip -p`. Rejects with ExportReadError if unzip fails or the entry is missing. */
