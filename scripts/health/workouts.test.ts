@@ -38,6 +38,12 @@ describe("WorkoutReader", () => {
     expect(JSON.stringify(workouts)).not.toContain("Test Person");
   });
 
+  it("saves a Watch named with a non-breaking space as 'Apple Watch', without the person's name", () => {
+    const { workouts } = read(open("Yoga", "Test Person’s Apple\u00a0Watch", WATCH), `</Workout>`);
+    expect(workouts[0]!.app).toBe("Apple Watch");
+    expect(JSON.stringify(workouts)).not.toContain("Test Person");
+  });
+
   it("keeps an app's name when the app recorded on a Watch", () => {
     expect(read(open("Walking", "Gentler Streak", WATCH), `</Workout>`).workouts[0]!.app).toBe("Gentler Streak");
   });

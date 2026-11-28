@@ -10,6 +10,7 @@ const MINUTES_PER = { min: 1, s: 1 / 60, hr: 60 } as const;
 const ENERGY_UNITS = new Set(["Cal", "kcal", "kJ"]);
 const DISTANCE_STATS = new Set(["DistanceWalkingRunning", "DistanceCycling", "DistanceSwimming"]);
 const STAT_PREFIX = "HKQuantityTypeIdentifier";
+const WATCH_SOURCE = /Apple\s+Watch\s*$/;
 
 /** A distance in km, or undefined for a unit other than km, mi, m or yd. */
 export function workoutKilometers(value: number, unit: string): number | undefined {
@@ -111,7 +112,8 @@ export class WorkoutReader {
     const workout: HealthWorkout = {
       type: (tag.workoutActivityType ?? "").replace("HKWorkoutActivityType", ""),
       // The Watch's own workouts are named after the device ("<name>'s Apple Watch"); apps that record on the Watch keep their name.
-      app: source.endsWith("Apple Watch") ? "Apple Watch" : source,
+      // Device names may use a non-breaking space ("Apple\u00a0Watch"); \s matches any space.
+      app: WATCH_SOURCE.test(source) ? "Apple Watch" : source,
       start,
       end,
       minutes: Math.round(rawMinutes * 10) / 10,
