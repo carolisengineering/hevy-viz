@@ -113,7 +113,7 @@ describe("importLines", () => {
     ` ${sleepLine("HKCategoryValueSleepAnalysisAsleepCore")}`,
     ` ${sleepLine("HKCategoryValueSleepAnalysisInBed")}`,
     ` <Record type="HKQuantityTypeIdentifierHeartRate" unit="count/min" startDate="2025-03-04 09:00:00 -0600" endDate="2025-03-04 09:00:00 -0600" value="60"/>`,
-    ` <Workout workoutActivityType="x" duration="30">`,
+    ` <Workout workoutActivityType="HKWorkoutActivityTypeTraditionalStrengthTraining" duration="30" durationUnit="min" sourceName="Hevy" startDate="2025-03-04 18:00:00 -0600" endDate="2025-03-04 18:30:00 -0600">`,
     `  <MetadataEntry key="k" value="v"/>`,
     ` </Workout>`,
     ` <ActivitySummary dateComponents="2025-03-04" activeEnergyBurned="500" activeEnergyBurnedUnit="kcal" appleExerciseTime="30"/>`,
@@ -127,8 +127,26 @@ describe("importLines", () => {
       imported_at: "2026-11-25T17:00:00.000Z",
       export_date: "2026-11-25",
       days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420 }],
+      workouts: [],
     });
     expect(progress.at(-1)).toBe(doc.length);
+  });
+
+  it("adds the export's workouts", async () => {
+    const walk = [
+      ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" duration="40" durationUnit="min" sourceName="Strava" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600">`,
+      `  <WorkoutStatistics type="HKQuantityTypeIdentifierActiveEnergyBurned" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:40:00 -0600" sum="150" unit="Cal"/>`,
+      ` </Workout>`,
+    ];
+    const dataset = await importLines(gen([...doc, ...walk]), new Date("2026-11-25T17:00:00Z"));
+    expect(dataset.workouts).toEqual([
+      { type: "Walking", app: "Strava", start: "2025-03-04T13:00:00.000Z", end: "2025-03-04T13:40:00.000Z", minutes: 40, kcal: 150 },
+    ]);
+  });
+
+  it("gives a workout's parse error its line number", async () => {
+    const bad = ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" sourceName="Strava" startDate="soon" endDate="later">`;
+    await expect(importLines(gen([doc[0]!, bad]), new Date())).rejects.toThrow(/line 2.*Workout.*date/i);
   });
 
   it("refuses an export with no ExportDate line, naming no values", async () => {

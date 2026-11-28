@@ -4,6 +4,8 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { HealthDataset } from "../../src/core/types.ts";
 import { HealthAggregator, type HealthRecord } from "./aggregate.ts";
+import { WorkoutReader } from "./workouts.ts";
+import { DATE_TIME, attributes } from "./xml.ts";
 
 export class ExportReadError extends Error {}
 
@@ -17,21 +19,7 @@ const PREFIXES = {
   exportDate: "<ExportDate ",
 } as const;
 const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
-const DATE_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-const decode = (text: string) =>
-  text.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(\w+));/g, (whole, hex?: string, dec?: string, name?: string) => {
-    if (hex || dec) return String.fromCodePoint(hex ? parseInt(hex, 16) : parseInt(dec!, 10));
-    return ENTITIES[name!] ?? whole;
-  });
-
-function attributes(line: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  for (const [, name, value] of line.matchAll(/(\w+)="([^"]*)"/g)) attrs[name!] = decode(value!);
-  return attrs;
-}
 
 const fail = (record: keyof typeof NAMES, problem: string): never => {
   throw new Error(`Unreadable ${NAMES[record]} record: ${problem}`);
@@ -98,13 +86,14 @@ export function parseLine(line: string): ParsedLine | null {
 /** Feeds every wanted line of `lines` to an aggregator; returns the dataset (imported_at from `now`). */
 export async function importLines(lines: AsyncIterable<string>, now: Date, onProgress?: (linesRead: number) => void): Promise<HealthDataset> {
   const aggregator = new HealthAggregator();
+  const reader = new WorkoutReader();
   let exportDate = "";
   let lineNumber = 0;
   for await (const line of lines) {
     lineNumber++;
     let parsed: ParsedLine | null;
     try {
-      parsed = parseLine(line);
+      parsed = reader.line(line) ? null : parseLine(line);
     } catch (error) {
       throw new Error(`Line ${lineNumber.toLocaleString("en-US")}: ${(error as Error).message}`);
     }
@@ -116,7 +105,7 @@ export async function importLines(lines: AsyncIterable<string>, now: Date, onPro
   // Refuse rather than write a file the views can't use, or one that blanks a good import.
   if (!exportDate) throw new Error("The export has no export date, so nothing was written.");
   if (days.length === 0) throw new Error("The export has no days of data, so nothing was written.");
-  return { source: "apple-health", imported_at: now.toISOString(), export_date: exportDate, days };
+  return { source: "apple-health", imported_at: now.toISOString(), export_date: exportDate, days, workouts: reader.workouts() };
 }
 
 /** The lines of apple_health_export/export.xml inside `zipPath`, streamed through `unzip -p`. Rejects with ExportReadError if unzip fails or the entry is missing. */
