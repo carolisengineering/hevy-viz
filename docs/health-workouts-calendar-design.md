@@ -81,6 +81,7 @@ interface HealthWorkout {
 A pure function in `src/core` takes the health workouts and the Hevy workouts and decides, for each health workout, whether it's **part of a Hevy session** or **its own workout**:
 
 1. **Part of a Hevy session:** it overlaps a Hevy workout by at least half of the shorter of the two. Every such workout is hidden. The one with the largest overlap gives the session its calories; the others, such as a short recovery logged inside the session, add nothing. *(Author's call: the export shows one recording per session in all but one case, so summing would only risk double counting.)*
+   - **One recording over back-to-back sessions.** The checkpoint showed that one Watch recording often covers two or three Hevy workouts logged back to back (about 35 times in 2024, 62 in 2025 and 10 in 2026). Its calories are split among the sessions it is the best recording for, in proportion to the time it shares with each, so every session shows its share and nothing is counted twice *(owner: option A, 2026-11-28)*. A session the recording covers by less than half of the shorter of the two gets none of it.
 2. **A second log of a Hevy session:** a Lose It! strength workout (`TraditionalStrengthTraining`) on a day with a Hevy workout is hidden and gives no calories, since its numbers were typed in by hand *(owner: "I think so, I don't know if I remember"; author's rule, kept in one place so it's easy to change)*.
 3. **Everything else is its own workout,** listed on its day.
 

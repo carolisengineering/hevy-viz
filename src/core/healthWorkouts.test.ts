@@ -43,13 +43,35 @@ describe("matchHealthWorkouts", () => {
     expect(listed(m)).toEqual([]);
   });
 
-  it("attaches a recording that overlaps two sessions to the larger overlap", () => {
+  it("splits one recording's kcal across the sessions it covers, by time", () => {
+    // 20 min with the first session, 55 with the second (owner's choice A, 2026-11-28).
     const morning = session("am", at("09:00:00.000"), at("09:40:00.000"));
     const later = session("pm", at("09:45:00.000"), at("10:45:00.000"));
     const rec = recording(at("09:20:00.000"), at("10:40:00.000"), { kcal: 300 });
     const m = matchHealthWorkouts([rec], [later, morning], UTC);
-    expect(m.sessionKcal.get("pm")).toBe(300);
-    expect(m.sessionKcal.has("am")).toBe(false);
+    expect(m.sessionKcal.get("am")).toBe(80);
+    expect(m.sessionKcal.get("pm")).toBe(220);
+    expect(listed(m)).toEqual([]);
+  });
+
+  it("splits a recording over three back-to-back sessions", () => {
+    const blocks = [
+      session("a", at("18:00:00.000"), at("18:30:00.000")),
+      session("b", at("18:31:00.000"), at("18:51:00.000")),
+      session("c", at("18:52:00.000"), at("19:02:00.000")),
+    ];
+    const rec = recording(at("17:58:00.000"), at("19:04:00.000"), { kcal: 600 });
+    const m = matchHealthWorkouts([rec], blocks, UTC);
+    expect([m.sessionKcal.get("a"), m.sessionKcal.get("b"), m.sessionKcal.get("c")]).toEqual([300, 200, 100]);
+  });
+
+  it("leaves out a session too little covered by the recording", () => {
+    const lifting = session("lift", at("18:00:00.000"), at("19:00:00.000"));
+    const cardio = session("cardio", at("19:00:00.000"), at("19:20:00.000"));
+    const rec = recording(at("18:00:00.000"), at("19:05:00.000"), { kcal: 390 }); // 5 of cardio's 20 min
+    const m = matchHealthWorkouts([rec], [lifting, cardio], UTC);
+    expect(m.sessionKcal.get("lift")).toBe(390);
+    expect(m.sessionKcal.has("cardio")).toBe(false);
   });
 
   it("hides a matched recording without kcal and gives nothing", () => {
