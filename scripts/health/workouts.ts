@@ -110,7 +110,8 @@ export class WorkoutReader {
 
     const workout: HealthWorkout = {
       type: (tag.workoutActivityType ?? "").replace("HKWorkoutActivityType", ""),
-      app: source.endsWith("Apple Watch") || /model:Watch/.test(tag.device ?? "") ? "Apple Watch" : source,
+      // The Watch's own workouts are named after the device ("<name>'s Apple Watch"); apps that record on the Watch keep their name.
+      app: source.endsWith("Apple Watch") ? "Apple Watch" : source,
       start,
       end,
       minutes: Math.round(rawMinutes * 10) / 10,

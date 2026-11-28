@@ -38,8 +38,8 @@ describe("WorkoutReader", () => {
     expect(JSON.stringify(workouts)).not.toContain("Test Person");
   });
 
-  it("names a Watch by its device even when the source name doesn't say so", () => {
-    expect(read(open("Walking", "Walkie", WATCH), `</Workout>`).workouts[0]!.app).toBe("Apple Watch");
+  it("keeps an app's name when the app recorded on a Watch", () => {
+    expect(read(open("Walking", "Gentler Streak", WATCH), `</Workout>`).workouts[0]!.app).toBe("Gentler Streak");
   });
 
   it("drops Hevy's copies", () => {
