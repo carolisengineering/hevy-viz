@@ -144,6 +144,31 @@ describe("importLines", () => {
     ]);
   });
 
+  it("estimates steps for walks only, rounded to 100", async () => {
+    const at = (time: string) => `2025-03-05 ${time} -0600`;
+    const stepRecord = (start: string, end: string, value: number) =>
+      ` <Record type="HKQuantityTypeIdentifierStepCount" sourceName="Phone" unit="count" startDate="${at(start)}" endDate="${at(end)}" value="${value}"/>`;
+    const workout = (type: string, start: string, end: string) => [
+      ` <Workout workoutActivityType="HKWorkoutActivityType${type}" duration="40" durationUnit="min" sourceName="Strava" startDate="${at(start)}" endDate="${at(end)}">`,
+      ` </Workout>`,
+    ];
+    const dataset = await importLines(
+      gen([
+        ...doc,
+        stepRecord("07:00:00", "07:20:00", 2000),
+        stepRecord("07:20:00", "07:40:00", 2040),
+        ...workout("Walking", "07:00:00", "07:40:00"),
+        ...workout("Yoga", "07:00:00", "07:40:00"),
+        ...workout("Walking", "12:00:00", "12:40:00"),
+      ]),
+      new Date("2026-11-25T17:00:00Z"),
+    );
+    const [walk, yoga, laterWalk] = dataset.workouts!;
+    expect(walk).toMatchObject({ type: "Walking", steps: 4000 });
+    expect(yoga).not.toHaveProperty("steps");
+    expect(laterWalk).not.toHaveProperty("steps");
+  });
+
   it("gives a workout's parse error its line number", async () => {
     const bad = ` <Workout workoutActivityType="HKWorkoutActivityTypeWalking" sourceName="Strava" startDate="soon" endDate="later">`;
     await expect(importLines(gen([doc[0]!, bad]), new Date())).rejects.toThrow(/line 2.*Workout.*date/i);

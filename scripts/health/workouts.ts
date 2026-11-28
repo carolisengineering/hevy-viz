@@ -2,7 +2,7 @@
 // is on one line; its children (statistics, events, routes) follow until
 // </Workout>, unless the start tag closes itself.
 import type { HealthWorkout } from "../../src/core/types.ts";
-import { toKilocalories } from "./aggregate.ts";
+import { ON_FOOT, toKilocalories, wallMs, type StepRecords } from "./aggregate.ts";
 import { DATE_TIME, attributes } from "./xml.ts";
 
 const KM_PER = { km: 1, mi: 1.609344, m: 0.001, yd: 0.0009144 } as const;
@@ -55,7 +55,8 @@ interface Open {
 /** Collects <Workout> elements line by line. */
 export class WorkoutReader {
   private current: Open | null = null;
-  private readonly done: HealthWorkout[] = [];
+  /** Each finished workout with its wall-time start and end, for the step estimate. */
+  private readonly done: { workout: HealthWorkout; wallStart: string; wallEnd: string }[] = [];
 
   /** Feed every line; returns true if the line belonged to a workout. */
   line(line: string): boolean {
@@ -77,9 +78,14 @@ export class WorkoutReader {
     return true;
   }
 
-  /** Finished non-Hevy workouts, sorted by start. */
-  workouts(): HealthWorkout[] {
-    return [...this.done].sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  /** Finished non-Hevy workouts, sorted by start. With `steps`, walks, runs and hikes get an estimate, rounded to 100, when records cover them. */
+  workouts(steps?: StepRecords): HealthWorkout[] {
+    const out = this.done.map(({ workout, wallStart, wallEnd }) => {
+      if (!steps || !ON_FOOT.has(workout.type)) return workout;
+      const estimate = steps.stepsIn(wallMs(wallStart), wallMs(wallEnd));
+      return estimate === null ? workout : { ...workout, steps: Math.round(estimate / 100) * 100 };
+    });
+    return out.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
   }
 
   private statistic(open: Open, a: Record<string, string>): void {
@@ -111,6 +117,6 @@ export class WorkoutReader {
     };
     if (kcal != null) workout.kcal = Math.round(kcal);
     if (km != null) workout.distance_km = Math.round(km * 100) / 100;
-    this.done.push(workout);
+    this.done.push({ workout, wallStart: tag.startDate!.slice(0, 19), wallEnd: tag.endDate!.slice(0, 19) });
   }
 }
