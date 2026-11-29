@@ -134,6 +134,28 @@ for (let d = new Date(HEALTH_BEGIN); d <= HEALTH_END; d.setUTCDate(d.getUTCDate(
   days.push(day);
 }
 
+// Body weight and resting heart rate, from their own seeded generator so the figures above never change.
+// Weight on about 5 days in 6, drifting from about 72 kg down 2 kg over the two years, with two gaps of 8–12 days.
+// Resting heart rate starts with the Watch.
+const bodyRand = makeRng(13);
+const bodyBetween = (lo: number, hi: number) => lo + bodyRand() * (hi - lo);
+const WEIGHT_GAPS = [
+  { from: "2025-03-10", days: 9 },
+  { from: "2026-02-16", days: 12 },
+];
+const inWeightGap = (date: string) =>
+  WEIGHT_GAPS.some((g) => {
+    const start = Date.parse(`${g.from}T00:00:00Z`);
+    const t = Date.parse(`${date}T00:00:00Z`);
+    return t >= start && t < start + g.days * MS_PER_DAY;
+  });
+days.forEach((day, i) => {
+  const weighed = bodyRand() < 5 / 6;
+  const kg = 72 - (2 * i) / (days.length - 1) + bodyBetween(-0.6, 0.6);
+  if (weighed && !inWeightGap(day.date)) day.weight_kg = Math.round(kg * 100) / 100;
+  if (day.date >= WATCH_START) day.resting_hr = Math.round(bodyBetween(56, 62));
+});
+
 // Health workouts, from a third seeded generator so the days above never change.
 // Own workouts run 14:00–16:30 UTC; sample sessions start at 17:00 UTC, so they never overlap.
 const workoutRand = makeRng(11);

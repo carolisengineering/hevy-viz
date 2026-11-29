@@ -44,6 +44,9 @@ describe("npm run health", () => {
         workout("Strava", "07"),
         workout("Gentler Streak", "08"),
         workout("Strava", "12"),
+        `<Record type="HKQuantityTypeIdentifierBodyMass" sourceName="Test Scale" unit="lb" startDate="2024-06-01 07:00:00 -0600" endDate="2024-06-01 07:00:00 -0600" value="151.3"/>`,
+        `<Record type="HKQuantityTypeIdentifierBodyMass" sourceName="Test Scale" unit="lb" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:00:00 -0600" value="150.2"/>`,
+        `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Test Watch" unit="count/min" startDate="2025-03-04 00:00:00 -0600" endDate="2025-03-04 23:59:00 -0600" value="58"/>`,
         "</HealthData>",
       ].join("\n");
       await writeFile(join(dir, "src/apple_health_export/export.xml"), xml);
@@ -52,6 +55,9 @@ describe("npm run health", () => {
       const r = run([zip], { HEALTH_OUT: join(dir, "health.json") });
       expect(r.status).toBe(0);
       expect(r.stdout.trim().split("\n").at(-1)).toBe("Workouts: 3 (Strava 2, Gentler Streak 1)");
+      expect(r.stdout).toContain("Body weight: 2024-06-01 to 2025-03-04\n");
+      expect(r.stdout).toContain("Resting heart rate: 2025-03-04 to 2025-03-04\n");
+      for (const secret of ["151.3", "150.2", "68.", "58 ", "Test Scale"]) expect(r.stdout).not.toContain(secret);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

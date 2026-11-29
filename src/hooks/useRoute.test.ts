@@ -26,6 +26,9 @@ describe("parseRoute", () => {
     expect(parseRoute("#/activity")).toEqual({ view: "activity" });
     expect(parseRoute("#/activity/sleep")).toEqual({ view: "activity", measure: "sleep" });
     expect(parseRoute("#/activity/junk")).toEqual({ view: "activity" });
+    expect(parseRoute("#/activity/heart-rate")).toEqual({ view: "activity", measure: "heart-rate" });
+    expect(parseRoute("#/activity/training")).toEqual({ view: "activity", measure: "training" });
+    expect(parseRoute("#/activity/bogus")).toEqual({ view: "activity" });
   });
 
   it("falls back to the overview for an empty or unknown hash", () => {

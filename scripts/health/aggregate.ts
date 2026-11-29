@@ -7,12 +7,15 @@ export type DeviceKind = "Apple Watch" | "iPhone";
 export type HealthRecord =
   | { kind: "quantity"; type: "steps" | "distance"; source: string; watch: boolean; device?: DeviceKind; start: string; end: string; value: number; unit: string }
   | { kind: "sleep"; source: string; start: string; end: string; asleep: boolean }
-  | { kind: "summary"; date: string; activeEnergy: number; activeEnergyUnit: string; exerciseMin: number };
+  | { kind: "summary"; date: string; activeEnergy: number; activeEnergyUnit: string; exerciseMin: number }
+  | { kind: "weight"; source: string; start: string; value: number; unit: "lb" | "kg" }
+  | { kind: "restingHr"; start: string; value: number };
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 const KM_PER_MILE = 1.609344;
 const KJ_PER_KCAL = 4.184;
+const KG_PER_LB = 0.45359237;
 
 export type Interval = readonly [startMs: number, endMs: number];
 
@@ -81,6 +84,28 @@ export function toKilometers(value: number, unit: string): number {
 
 export function toKilocalories(value: number, unit: string): number {
   return unit === "kJ" ? value / KJ_PER_KCAL : value;
+}
+
+export function toKilograms(value: number, unit: "lb" | "kg"): number {
+  return unit === "lb" ? value * KG_PER_LB : value;
+}
+
+/** Weight sources by exact sourceName, most trusted first: the scale measures; the others may copy it or be typed in. Any other source ranks after these. */
+export const WEIGHT_SOURCE_ORDER: readonly string[] = ["VeSync", "MacroFactor", "Lose It!", "Hevy"];
+
+const weightRank = (source: string) => {
+  const i = WEIGHT_SOURCE_ORDER.indexOf(source);
+  return i === -1 ? WEIGHT_SOURCE_ORDER.length : i;
+};
+
+/** A day's one weight: the most trusted source's earliest reading. Never an average of copies. */
+export function pickWeight(readings: readonly { source: string; start: string; kg: number }[]): number {
+  let best = readings[0]!;
+  for (const r of readings) {
+    const byRank = weightRank(r.source) - weightRank(best.source);
+    if (byRank < 0 || (byRank === 0 && r.start < best.start)) best = r;
+  }
+  return best.kg;
 }
 
 type QuantityType = "steps" | "distance";
@@ -155,6 +180,8 @@ export class HealthAggregator {
   private readonly watchDays = new Set<string>();
   private readonly summaries = new Map<string, { kcal: number; exerciseMin: number }>();
   private readonly asleep: Interval[] = [];
+  private readonly weights = new Map<string, { source: string; start: string; kg: number }[]>();
+  private readonly restingHrs = new Map<string, number[]>();
   /** Step records kept whole, for workout step estimates. */
   readonly steps = new StepRecords();
   /** Source name → device kind, from step records, which only the person's devices write with a device. Device names hold the person's name. */
@@ -177,6 +204,16 @@ export class HealthAggregator {
         const end = wallMs(record.end);
         if (end > start) this.asleep.push([start, end]); // an empty or backwards interval is bad data
       }
+    } else if (record.kind === "weight") {
+      const day = record.start.slice(0, 10);
+      let readings = this.weights.get(day);
+      if (!readings) this.weights.set(day, (readings = []));
+      readings.push({ source: record.source, start: record.start, kg: toKilograms(record.value, record.unit) });
+    } else if (record.kind === "restingHr") {
+      const day = record.start.slice(0, 10);
+      let values = this.restingHrs.get(day);
+      if (!values) this.restingHrs.set(day, (values = []));
+      values.push(record.value);
     } else {
       this.summaries.set(record.date, { kcal: toKilocalories(record.activeEnergy, record.activeEnergyUnit), exerciseMin: record.exerciseMin });
     }
@@ -208,6 +245,9 @@ export class HealthAggregator {
       sleepMs.set(day, (sleepMs.get(day) ?? 0) + (end - start));
     }
     for (const [day, ms] of sleepMs) row(day).sleep_min = Math.round(ms / MINUTE_MS);
+
+    for (const [day, readings] of this.weights) row(day).weight_kg = Math.round(pickWeight(readings) * 100) / 100;
+    for (const [day, values] of this.restingHrs) row(day).resting_hr = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
 
     return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
   }

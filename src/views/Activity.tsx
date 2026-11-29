@@ -4,7 +4,7 @@ import { ActivityAxis } from "../components/ActivityAxis";
 import { ActivityRow } from "../components/ActivityRow";
 import { StretchCard } from "../components/StretchCard";
 import { toLocalDay } from "../core/dates";
-import { healthEndDay, healthWindow, MEASURES, recentStretch } from "../core/health";
+import { activityDays, ACTIVITY_MEASURES, healthEndDay, healthWindow, recentStretch, trainingBesideHealth } from "../core/health";
 import type { DateRange } from "../core/ranges";
 import type { Training } from "../core/training";
 import type { HealthDataset } from "../core/types";
@@ -30,10 +30,11 @@ function currentYear(training: Training, healthSource: HealthDataset["source"]):
   return today.slice(0, 4);
 }
 
-/** Five measures from Apple Health, each a row of monthly averages on one shared timeline. */
+/** Training days from Hevy and seven measures from Apple Health, each a row of monthly averages on one shared timeline. */
 export function Activity({ training, health, range, unit, hevyIsSample }: Props) {
   // The card ignores the range picker, so it doesn't recompute when the range changes.
   const stretch = useMemo(() => (health.status === "ready" ? recentStretch(health.data, training, TIME_ZONE) : null), [health, training]);
+  const days = useMemo(() => (health.status === "ready" ? activityDays(health.data, training, TIME_ZONE) : null), [health, training]);
   let body;
   if (health.status === "loading") {
     body = <p className="quiet">Loading…</p>;
@@ -51,14 +52,16 @@ export function Activity({ training, health, range, unit, hevyIsSample }: Props)
     );
   } else {
     const { data } = health;
+    // All time starts at the first Health day; workouts before it are on the Hevy tabs.
     const w = healthWindow(range, healthEndDay(training.endDay, data, hevyIsSample), data.days);
+    const measures = trainingBesideHealth(training.data.source, data.source) ? ACTIVITY_MEASURES : ACTIVITY_MEASURES.filter((m) => m.id !== "training");
     body = (
       <>
         {stretch && <StretchCard stretch={stretch} unit={unit} currentYear={currentYear(training, data.source)} />}
         <p className="activity-asof">Apple Health data as of {formatDate(data.export_date)}</p>
         <div className="activity-rows">
-          {MEASURES.map((m) => (
-            <ActivityRow key={m.id} measure={m} days={data.days} window={w} unit={unit} />
+          {measures.map((m) => (
+            <ActivityRow key={m.id} measure={m} days={days!} window={w} unit={unit} />
           ))}
           <ActivityAxis window={w} />
         </div>
@@ -72,7 +75,7 @@ export function Activity({ training, health, range, unit, hevyIsSample }: Props)
         <h2 id="activity-title" className="display">
           Activity
         </h2>
-        <p className="quiet">Daily averages, month by month</p>
+        <p className="quiet">Averages, month by month</p>
       </div>
       {body}
     </section>

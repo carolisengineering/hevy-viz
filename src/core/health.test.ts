@@ -6,6 +6,7 @@ import { RANGES } from "./ranges";
 import { buildTraining } from "./training";
 import type { HealthDataset, HealthDay, HevyDataset } from "./types";
 import {
+  ACTIVITY_MEASURES,
   firstDayOf,
   healthByDay,
   healthEndDay,
@@ -15,8 +16,12 @@ import {
   monthlyAverages,
   recentStretch,
   stepBand,
+  trainingBesideHealth,
+  trainingCoverEnd,
   windowAverage,
+  withTrainingWeek,
   yearlyAverages,
+  yearlyChange,
 } from "./health";
 
 const day = (date: string, steps?: number, exercise_min?: number): HealthDay => ({
@@ -378,5 +383,91 @@ describe("healthByDay", () => {
   it("leaves out the export day and after, which are cut short", () => {
     const byDay = healthByDay([day("2026-11-12", 9000), day("2026-11-13", 600), day("2026-11-14", 300)], "2026-11-13");
     expect([...byDay.keys()]).toEqual(["2026-11-12"]);
+  });
+});
+
+describe("ACTIVITY_MEASURES", () => {
+  it("puts training first and weight and heart rate last", () => {
+    expect(ACTIVITY_MEASURES.map((m) => m.label)).toEqual([
+      "Training days per week",
+      "Steps per day",
+      "Distance per day",
+      "Exercise per day",
+      "Active calories per day",
+      "Sleep per night",
+      "Body weight",
+      "Resting heart rate",
+    ]);
+    expect(ACTIVITY_MEASURES.map((m) => m.id)).toEqual(["training", "steps", "distance", "exercise", "calories", "sleep", "weight", "heart-rate"]);
+    expect(ACTIVITY_MEASURES.map((m) => m.key)).toEqual(["training_week", "steps", "distance_km", "exercise_min", "active_kcal", "sleep_min", "weight_kg", "resting_hr"]);
+    expect(MEASURES).toHaveLength(5);
+  });
+
+  it("labels each table's columns and says where a measure starts", () => {
+    const by = (id: string) => ACTIVITY_MEASURES.find((m) => m.id === id)!;
+    expect([by("training").averageLabel, by("training").daysLabel, by("training").startNote]).toEqual(["Days a week", "Days covered", "before your first workout"]);
+    expect([by("weight").averageLabel, by("weight").daysLabel, by("weight").startNote]).toEqual(["Average", "Days with data", undefined]);
+    expect([by("heart-rate").averageLabel, by("heart-rate").startNote]).toEqual(["Average", "before your Watch"]);
+    expect([by("steps").averageLabel, by("steps").startNote]).toEqual(["Daily average", undefined]);
+    expect(ACTIVITY_MEASURES.filter((m) => m.startNote === "before your Watch").map((m) => m.id)).toEqual(["exercise", "calories", "heart-rate"]);
+  });
+});
+
+describe("training days per week", () => {
+  const hevy = (source: HevyDataset["source"], synced_at: string, workoutDays: string[]): HevyDataset => ({
+    source,
+    synced_at,
+    workouts: workoutDays.map((d, i) => ({ id: `w${i}`, title: "Lift", start_time: `${d}T12:00:00Z`, end_time: `${d}T13:00:00Z`, exercises: [] })),
+    exercise_templates: [],
+  });
+  const sample = (workoutDays: string[]) => buildTraining(hevy("sample", "2026-11-13T00:00:00Z", workoutDays), "UTC");
+  const NOV = { from: "2026-11-01", to: "2026-11-30" };
+
+  it("counts days a week over only the days covered, so a partial month isn't a slump", () => {
+    const days = withTrainingWeek([day("2026-11-01", 5000), day("2026-11-03", 6000)], sample(["2026-11-02", "2026-11-05"]), "2026-11-08");
+    expect(monthlyAverages(days, "training", NOV)).toEqual([{ month: "2026-11", value: 2, days: 7 }]);
+    expect(days.find((d) => d.date === "2026-11-01")).toEqual({ date: "2026-11-01", steps: 5000 });
+    expect(days.find((d) => d.date === "2026-11-03")).toEqual({ date: "2026-11-03", steps: 6000, training_week: 0 });
+    expect(days.find((d) => d.date === "2026-11-05")).toEqual({ date: "2026-11-05", training_week: 7 });
+    expect(days.map((d) => d.date)).toEqual(days.map((d) => d.date).toSorted());
+    expect(days.at(-1)!.date).toBe("2026-11-08");
+    expect(firstDayOf(days, "training")).toBe("2026-11-02");
+  });
+
+  it("leaves the days alone with no cover end or no workouts", () => {
+    const health = [day("2026-11-01", 5000)];
+    expect(withTrainingWeek(health, sample(["2026-11-02"]), null)).toEqual(health);
+    expect(withTrainingWeek(health, sample([]), "2026-11-08")).toEqual(health);
+  });
+
+  it("ends real data at its last sync, and has no end when the sync time can't be read", () => {
+    const now = new Date("2026-11-22T12:00:00Z");
+    const real = (synced_at: string) => buildTraining(hevy("hevy", synced_at, ["2026-09-01"]), "UTC", now);
+    expect(real("2026-10-01T10:00:00Z").endDay).toBe("2026-11-22");
+    expect(trainingCoverEnd(real("2026-10-01T10:00:00Z"), "UTC")).toBe("2026-10-01");
+    expect(trainingCoverEnd(real("2026-11-22T10:00:00Z"), "UTC")).toBe("2026-11-22");
+    expect(trainingCoverEnd(real("garbage"), "UTC")).toBeNull();
+    const s = sample(["2026-11-02", "2026-11-05"]);
+    expect(trainingCoverEnd(s, "UTC")).toBe(s.endDay);
+  });
+
+  it("keeps sample workouts away from a real export only", () => {
+    expect(trainingBesideHealth("sample", "apple-health")).toBe(false);
+    expect(trainingBesideHealth("sample", "sample")).toBe(true);
+    expect(trainingBesideHealth("hevy", "apple-health")).toBe(true);
+    expect(trainingBesideHealth("hevy", "sample")).toBe(true);
+  });
+});
+
+describe("yearlyChange", () => {
+  it("is each year's last month minus its first, and null for a year with one month", () => {
+    const w = (date: string, weight_kg: number): HealthDay => ({ date, weight_kg });
+    const days = [w("2025-01-10", 69.5), w("2025-01-20", 70.5), w("2025-06-01", 60), w("2025-11-05", 68.5), w("2026-03-03", 69)];
+    expect(yearlyChange(days, "weight", { from: "2025-01-01", to: "2026-12-31" })).toEqual(
+      new Map([
+        ["2025", -1.5],
+        ["2026", null],
+      ]),
+    );
   });
 });

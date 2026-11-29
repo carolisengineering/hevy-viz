@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HealthDay } from "../../src/core/types.ts";
-import { HealthAggregator, ON_FOOT, StepRecords, wallMs, type DeviceKind, type HealthRecord } from "./aggregate.ts";
+import { HealthAggregator, ON_FOOT, pickWeight, StepRecords, toKilograms, wallMs, WEIGHT_SOURCE_ORDER, type DeviceKind, type HealthRecord } from "./aggregate.ts";
 
 const D = "2025-03-04";
 const steps = (source: string, start: string, end: string, value: number, watch = false, device?: DeviceKind): HealthRecord => ({
@@ -194,4 +194,55 @@ describe("HealthAggregator step records", () => {
 
 it("treats walks, runs and hikes as on foot", () => {
   expect([...ON_FOOT].sort()).toEqual(["Hiking", "Running", "Walking"]);
+});
+
+const weight = (source: string, start: string, value: number, unit: "lb" | "kg" = "lb"): HealthRecord => ({ kind: "weight", source, start, value, unit });
+const restingHr = (start: string, value: number): HealthRecord => ({ kind: "restingHr", start, value });
+
+describe("HealthAggregator body weight and resting heart rate", () => {
+  it("prefers the scale over MacroFactor on the same day", () => {
+    expect(run(weight("VeSync", `${D} 07:00:00`, 150), weight("MacroFactor", `${D} 06:00:00`, 151))).toEqual([{ date: D, weight_kg: 68.04 }]);
+  });
+
+  it("prefers Lose It! over Hevy when the scale and MacroFactor are absent", () => {
+    expect(run(weight("Hevy", `${D} 07:00:00`, 150), weight("Lose It!", `${D} 08:00:00`, 152))).toEqual([{ date: D, weight_kg: 68.95 }]);
+  });
+
+  it("takes the scale's first reading of the day", () => {
+    expect(run(weight("VeSync", `${D} 21:00:00`, 149), weight("VeSync", `${D} 07:00:00`, 150))).toEqual([{ date: D, weight_kg: 68.04 }]);
+  });
+
+  it("ranks an unknown or blank source after Hevy", () => {
+    expect(run(weight("", `${D} 06:00:00`, 140), weight("Hevy", `${D} 07:00:00`, 150))).toEqual([{ date: D, weight_kg: 68.04 }]);
+    expect(run(weight("", `${D} 06:00:00`, 140))).toEqual([{ date: D, weight_kg: 63.5 }]);
+  });
+
+  it("converts kilograms and pounds", () => {
+    expect(run(weight("VeSync", `${D} 07:00:00`, 68.5, "kg"))).toEqual([{ date: D, weight_kg: 68.5 }]);
+    expect(toKilograms(150, "lb")).toBeCloseTo(68.0389, 4);
+    expect(toKilograms(70, "kg")).toBe(70);
+  });
+
+  it("averages two resting heart rates in a day", () => {
+    expect(run(restingHr(`${D} 08:00:00`, 57), restingHr(`${D} 20:00:00`, 60))).toEqual([{ date: D, resting_hr: 59 }]);
+  });
+
+  it("writes a day that has only a weight", () => {
+    const days = run(weight("VeSync", `${D} 07:00:00`, 150), steps("Phone", "2025-03-05 09:00:00", "2025-03-05 09:30:00", 400));
+    expect(days[0]).toEqual({ date: D, weight_kg: 68.04 });
+  });
+
+  it("files a weight under its own wall-clock day", () => {
+    expect(run(weight("VeSync", "2025-03-04 23:30:00", 150))).toEqual([{ date: "2025-03-04", weight_kg: 68.04 }]);
+  });
+});
+
+describe("pickWeight", () => {
+  it("lists the sources in the scale-first order", () => {
+    expect(WEIGHT_SOURCE_ORDER).toEqual(["VeSync", "MacroFactor", "Lose It!", "Hevy"]);
+  });
+
+  it("treats two unlisted sources as equal and takes the earlier reading", () => {
+    expect(pickWeight([{ source: "B", start: `${D} 09:00:00`, kg: 70 }, { source: "A", start: `${D} 08:00:00`, kg: 71 }])).toBe(71);
+  });
 });

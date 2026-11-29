@@ -20,6 +20,8 @@ const MEASURES: [label: string, key: keyof Omit<HealthDay, "date">][] = [
   ["Active calories", "active_kcal"],
   ["Exercise", "exercise_min"],
   ["Sleep", "sleep_min"],
+  ["Body weight", "weight_kg"],
+  ["Resting heart rate", "resting_hr"],
 ];
 
 const zipPath = process.argv[2];
