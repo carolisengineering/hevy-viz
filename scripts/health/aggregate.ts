@@ -190,12 +190,15 @@ export class HealthAggregator {
   add(record: HealthRecord): void {
     if (record.kind === "quantity") {
       const startMs = wallMs(record.start);
+      const endMs = wallMs(record.end);
+      // A backwards record is bad data: HealthKit never writes one, but a broken export could. Zero-length records still count, as in the Health app.
+      if (endMs < startMs) return;
       const value = record.type === "distance" ? toKilometers(record.value, record.unit) : record.value;
       const bySource = this.quantities[record.type];
       let hours = bySource.get(record.source);
       if (!hours) bySource.set(record.source, (hours = new Map()));
-      for (const [hour, share] of splitByHour(startMs, wallMs(record.end), value)) hours.set(hour, (hours.get(hour) ?? 0) + share);
-      if (record.type === "steps") this.steps.add(record.source, startMs, wallMs(record.end), value);
+      for (const [hour, share] of splitByHour(startMs, endMs, value)) hours.set(hour, (hours.get(hour) ?? 0) + share);
+      if (record.type === "steps") this.steps.add(record.source, startMs, endMs, value);
       if (record.type === "steps" && record.device) this.devices.set(record.source, record.device);
       if (record.watch) this.watchDays.add(isoDate(startMs));
     } else if (record.kind === "sleep") {
