@@ -54,6 +54,8 @@ export interface HealthDay {
   active_kcal?: number; // whole
   exercise_min?: number; // whole
   sleep_min?: number; // whole
+  weight_kg?: number; // two decimals; one weight a day, from the most trusted source
+  resting_hr?: number; // whole beats per minute
 }
 
 /** The file written by scripts/health/ and read by the Activity tab. */
