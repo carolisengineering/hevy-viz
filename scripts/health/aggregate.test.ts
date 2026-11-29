@@ -61,6 +61,14 @@ describe("HealthAggregator", () => {
     expect(run(steps("Phone", `${D} 09:15:00`, `${D} 09:15:00`, 7))).toEqual([{ date: D, steps: 7 }]);
   });
 
+  it("counts a record whose wall clock runs backwards across a clock change, in its start hour", () => {
+    // 40 real seconds across the fall-back hour: 01:59:30 -0500 to 01:00:10 -0600. Offsets are dropped, so the end looks earlier.
+    const distance: HealthRecord = { kind: "quantity", type: "distance", source: "Phone", watch: false, start: `${D} 01:59:30`, end: `${D} 01:00:10`, value: 0.03, unit: "km" };
+    expect(run(steps("Phone", `${D} 01:59:30`, `${D} 01:00:10`, 40), distance)).toEqual([{ date: D, steps: 40, distance_km: 0.03 }]);
+    // It still counts as wearing the Watch, so the day's ring totals stay in.
+    expect(run(summary(D), steps("Watch", `${D} 01:59:30`, `${D} 01:00:10`, 40, true))).toEqual([{ date: D, steps: 40, active_kcal: 500, exercise_min: 30 }]);
+  });
+
   it("converts miles to kilometers and rounds to two decimals", () => {
     const record: HealthRecord = { kind: "quantity", type: "distance", source: "Phone", watch: false, start: `${D} 09:00:00`, end: `${D} 09:10:00`, value: 1, unit: "mi" };
     expect(run(record)).toEqual([{ date: D, distance_km: 1.61 }]);
@@ -180,6 +188,13 @@ describe("HealthAggregator step records", () => {
     const agg = new HealthAggregator();
     agg.add(steps("Phone", `${D} 09:00:00`, `${D} 09:10:00`, 400));
     expect(agg.steps.stepsIn(wallMs(`${D} 09:00:00`), wallMs(`${D} 09:10:00`))).toBe(400);
+  });
+
+  it("keeps a record whose wall clock runs backwards across a clock change for workout estimates", () => {
+    const agg = new HealthAggregator();
+    agg.add(steps("Phone", `${D} 01:59:30`, `${D} 01:00:10`, 40, false, "iPhone"));
+    expect(agg.steps.stepsIn(wallMs(`${D} 01:30:00`), wallMs(`${D} 02:00:00`))).toBe(40);
+    expect(agg.devices).toEqual(new Map([["Phone", "iPhone"]]));
   });
 
   it("learns which sources are devices from their step records only", () => {

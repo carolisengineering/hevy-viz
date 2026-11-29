@@ -3,14 +3,14 @@
 // Reads only apple_health_export/export.xml from the zip. Prints dates, counts and workout app names, never measured values.
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { HEALTH_DATA_FILE } from "../plugins/personal-data.ts";
+import { HEALTH_DATA_FILE, healthOutFile } from "../plugins/personal-data.ts";
 import type { HealthDay } from "../src/core/types.ts";
 import { ExportReadError, exportXmlLines, importLines } from "./health/read-export.ts";
 import { writeJsonAtomically } from "./write-dataset.ts";
 
 const DATA_FILE = "data/health.json";
-// HEALTH_OUT redirects the output, so the tests never touch a real data/health.json.
-const OUT_FILE = process.env.HEALTH_OUT ?? HEALTH_DATA_FILE;
+// HEALTH_OUT redirects the output, so the tests never touch a real data/health.json. An empty value is ignored.
+const OUT_FILE = healthOutFile(process.env);
 const PROGRESS_EVERY = 1_000_000;
 const count = (n: number) => n.toLocaleString("en-US");
 
@@ -41,7 +41,7 @@ try {
   if (progressShown) process.stdout.write("\n");
   await mkdir(dirname(OUT_FILE), { recursive: true });
   await writeJsonAtomically(OUT_FILE, dataset);
-  console.log(`Imported ${count(dataset.days.length)} days → ${process.env.HEALTH_OUT ?? DATA_FILE}`);
+  console.log(`Imported ${count(dataset.days.length)} days → ${OUT_FILE === HEALTH_DATA_FILE ? DATA_FILE : OUT_FILE}`);
   for (const [label, key] of MEASURES) {
     const dates = dataset.days.filter((d) => d[key] !== undefined).map((d) => d.date);
     console.log(`${label}: ${dates.length > 0 ? `${dates[0]} to ${dates[dates.length - 1]}` : "none"}`);

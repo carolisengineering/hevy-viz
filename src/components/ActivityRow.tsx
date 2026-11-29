@@ -71,8 +71,8 @@ export function ActivityRow({ measure, days, window: w, unit }: Props) {
     measure.label,
     latest ? `${latestMonth}: ${latestText}` : "no complete month yet",
     average == null ? "no data in this range" : `average ${formatHealth(measure.id, average, unit)} in this range`,
-    ...(startNote ? [`range starts ${startNote}`] : []),
-    ...(startsText ? [`range ${startsText}`] : []),
+    ...(startNote ? [`no data ${startNote}`] : []),
+    ...(startsText ? [`data ${startsText}`] : []),
   ].join(", ");
 
   return (

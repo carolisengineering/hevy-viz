@@ -27,7 +27,7 @@ export function wallMs(wall: string): number {
 const isoDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const hourKey = (ms: number) => new Date(ms).toISOString().slice(0, 13).replace("T", " ");
 
-/** Share of `value` that falls in each wall-clock hour ("YYYY-MM-DD HH"), in proportion to time. A zero-length record goes wholly to its start hour. */
+/** Share of `value` that falls in each wall-clock hour ("YYYY-MM-DD HH"), in proportion to time. A zero-length record, or one whose wall clock runs backwards across a clock change, goes wholly to its start hour. */
 export function splitByHour(startMs: number, endMs: number, value: number): Map<string, number> {
   const shares = new Map<string, number>();
   if (endMs <= startMs) {
@@ -190,12 +190,14 @@ export class HealthAggregator {
   add(record: HealthRecord): void {
     if (record.kind === "quantity") {
       const startMs = wallMs(record.start);
+      // A wall end before the start is a real record across a clock change (offsets are dropped), so it counts like a zero-length one.
+      const endMs = wallMs(record.end);
       const value = record.type === "distance" ? toKilometers(record.value, record.unit) : record.value;
       const bySource = this.quantities[record.type];
       let hours = bySource.get(record.source);
       if (!hours) bySource.set(record.source, (hours = new Map()));
-      for (const [hour, share] of splitByHour(startMs, wallMs(record.end), value)) hours.set(hour, (hours.get(hour) ?? 0) + share);
-      if (record.type === "steps") this.steps.add(record.source, startMs, wallMs(record.end), value);
+      for (const [hour, share] of splitByHour(startMs, endMs, value)) hours.set(hour, (hours.get(hour) ?? 0) + share);
+      if (record.type === "steps") this.steps.add(record.source, startMs, endMs, value);
       if (record.type === "steps" && record.device) this.devices.set(record.source, record.device);
       if (record.watch) this.watchDays.add(isoDate(startMs));
     } else if (record.kind === "sleep") {
