@@ -12,6 +12,11 @@ const step = (extra = "", unit = "count") =>
 const sleepLine = (value: string) =>
   `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="2025-03-03 23:00:00 -0600" endDate="2025-03-04 06:00:00 -0600" value="${value}"/>`;
 
+const bodyMass = (unit = "lb", type = "BodyMass", value = "150.2") =>
+  `<Record type="HKQuantityTypeIdentifier${type}" sourceName="Test Scale" unit="${unit}" creationDate="2025-03-04 07:01:00 -0600" startDate="2025-03-04 07:00:00 -0600" endDate="2025-03-04 07:00:00 -0600" value="${value}"/>`;
+const restingLine = (unit = "count/min") =>
+  `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Test Watch" unit="${unit}" startDate="2025-03-04 00:00:00 -0600" endDate="2025-03-04 23:59:00 -0600" value="58"/>`;
+
 async function* gen(lines: string[]) {
   for (const l of lines) yield l;
 }
@@ -80,6 +85,27 @@ describe("parseLine", () => {
     expect(parseLine(`<ExportDate value="2026-11-25 10:30:00 -0600"/>`)).toEqual({ kind: "exportDate", date: "2026-11-25" });
   });
 
+  it("parses a BodyMass record in lb", () => {
+    expect(parseLine(` ${bodyMass()}`)).toEqual({ kind: "weight", source: "Test Scale", start: "2025-03-04 07:00:00", value: 150.2, unit: "lb" });
+    expect(parseLine(bodyMass("kg"))).toMatchObject({ kind: "weight", unit: "kg" });
+  });
+
+  it("rejects a BodyMass unit other than lb or kg", () => {
+    expect(() => parseLine(bodyMass("g"))).toThrow(/BodyMass.*unit/);
+    expect(() => parseLine(bodyMass("g"))).not.toThrow(/150/);
+  });
+
+  it("parses a RestingHeartRate record", () => {
+    expect(parseLine(restingLine())).toEqual({ kind: "restingHr", start: "2025-03-04 00:00:00", value: 58 });
+    expect(() => parseLine(restingLine("count/s"))).toThrow(/RestingHeartRate.*unit/);
+  });
+
+  it("ignores BodyMassIndex, LeanBodyMass and BodyFatPercentage", () => {
+    expect(parseLine(bodyMass("count", "BodyMassIndex", "22.1"))).toBeNull();
+    expect(parseLine(bodyMass("lb", "LeanBodyMass"))).toBeNull();
+    expect(parseLine(bodyMass("%", "BodyFatPercentage", "0.2"))).toBeNull();
+  });
+
   it("returns null for anything else", () => {
     expect(parseLine(`<Record type="HKQuantityTypeIdentifierHeartRate" unit="count/min" value="60"/>`)).toBeNull();
     expect(parseLine(`<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="30"/>`)).toBeNull();
@@ -124,6 +150,8 @@ describe("importLines", () => {
     `  <MetadataEntry key="k" value="v"/>`,
     ` </Workout>`,
     ` <ActivitySummary dateComponents="2025-03-04" activeEnergyBurned="500" activeEnergyBurnedUnit="kcal" appleExerciseTime="30"/>`,
+    ` ${bodyMass()}`,
+    ` ${restingLine()}`,
   ];
 
   it("aggregates the wanted lines into a dataset", async () => {
@@ -133,7 +161,7 @@ describe("importLines", () => {
       source: "apple-health",
       imported_at: "2026-11-25T17:00:00.000Z",
       export_date: "2026-11-25",
-      days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420 }],
+      days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420, weight_kg: 68.13, resting_hr: 58 }],
       workouts: [],
     });
     expect(progress.at(-1)).toBe(doc.length);

@@ -15,10 +15,12 @@ const PREFIXES = {
   steps: '<Record type="HKQuantityTypeIdentifierStepCount"',
   distance: '<Record type="HKQuantityTypeIdentifierDistanceWalkingRunning"',
   sleep: '<Record type="HKCategoryTypeIdentifierSleepAnalysis"',
+  weight: '<Record type="HKQuantityTypeIdentifierBodyMass"',
+  restingHr: '<Record type="HKQuantityTypeIdentifierRestingHeartRate"',
   summary: "<ActivitySummary ",
   exportDate: "<ExportDate ",
 } as const;
-const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
+const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", weight: "BodyMass", restingHr: "RestingHeartRate", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const fail = (record: keyof typeof NAMES, problem: string): never => {
@@ -63,6 +65,17 @@ export function parseLine(line: string): ParsedLine | null {
       end: wall("sleep", a.endDate),
       asleep: (a.value ?? "").startsWith("HKCategoryValueSleepAnalysisAsleep"),
     };
+  }
+  if (text.startsWith(PREFIXES.weight)) {
+    const a = attributes(text);
+    const unit = a.unit;
+    if (unit !== "lb" && unit !== "kg") return fail("weight", "unit is not lb or kg");
+    return { kind: "weight", source: a.sourceName ?? "", start: wall("weight", a.startDate), value: num("weight", "value", a.value), unit };
+  }
+  if (text.startsWith(PREFIXES.restingHr)) {
+    const a = attributes(text);
+    if (a.unit !== "count/min") fail("restingHr", "unit is not count/min");
+    return { kind: "restingHr", start: wall("restingHr", a.startDate), value: num("restingHr", "value", a.value) };
   }
   for (const type of ["steps", "distance"] as const) {
     if (!text.startsWith(PREFIXES[type])) continue;
