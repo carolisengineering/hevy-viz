@@ -100,9 +100,10 @@ test("says when a measure that isn't the Watch's starts, in words", async ({ pag
   await serveHealth(page, health);
   await page.goto("/#/activity");
   await expect(rows(page).nth(5).locator(".activity-sub")).toHaveText("starts Jun 2025");
-  await expect(rows(page).nth(5)).toHaveAttribute("aria-label", /starts Jun 2025/);
+  await expect(rows(page).nth(5)).toHaveAttribute("aria-label", /, data starts Jun 2025$/);
   await expect(rows(page).nth(1).locator(".activity-sub")).toHaveCount(0);
   await expect(rows(page).nth(3).locator(".activity-sub")).toHaveText("before your Watch");
+  await expect(rows(page).nth(3)).toHaveAttribute("aria-label", /, no data before your Watch$/);
 });
 
 test("draws a dot for each month that stands alone in a row", async ({ page }) => {
@@ -145,7 +146,7 @@ test("keeps a real export's last days beside the Hevy sample", async ({ page }) 
   health.source = "apple-health";
   health.export_date = "2027-01-05";
   health.days = [...health.days, { date: "2026-12-14", steps: 9000 }, { date: "2026-12-20", steps: 9000 }];
-  await page.route("**/data/health.json", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(health) }));
+  await serveHealth(page, health);
   await page.goto("/#/activity");
   await expect(page.getByText("Apple Health data as of Jan 5, 2027")).toBeVisible();
   // December is the last complete month; the Hevy sample's end day would stop at November.
