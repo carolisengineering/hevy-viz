@@ -1,4 +1,4 @@
-// Vite plugins that keep your synced Hevy and Apple Health data on your machine:
+// Vite plugins that keep your synced Hevy data and imported Apple Health data on your machine:
 // served by the dev server, never copied into a build.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -16,6 +16,11 @@ export const SYNCED_DATA_FILE = fileURLToPath(new URL("../data/hevy.json", impor
 
 /** Where `npm run health` writes the Apple Health daily figures; same rules as above. */
 export const HEALTH_DATA_FILE = fileURLToPath(new URL("../data/health.json", import.meta.url));
+
+/** Where `npm run health` writes: HEALTH_OUT when it's set, so tests never touch the real file. An empty value counts as unset. */
+export function healthOutFile(env: NodeJS.ProcessEnv): string {
+  return env.HEALTH_OUT || HEALTH_DATA_FILE;
+}
 
 /** Personal files that must never sit in public/ (Vite copies all of it into the build), and where each belongs. */
 const BLOCKED_PUBLIC_FILES = [
@@ -38,7 +43,7 @@ export function serveJsonFile(file: string): Middleware {
   };
 }
 
-/** Dev-only: serve the synced files at /data/hevy.json and /data/health.json, as if they lived in public/. */
+/** Dev-only: serve the synced Hevy file and the imported Health file at /data/hevy.json and /data/health.json, as if they lived in public/. */
 export function servePersonalData(): Plugin {
   return {
     name: "serve-personal-data",

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { blockPublicPersonalData, HEALTH_DATA_FILE, serveJsonFile, servePersonalData, SYNCED_DATA_FILE } from "./personal-data.ts";
+import { blockPublicPersonalData, HEALTH_DATA_FILE, healthOutFile, serveJsonFile, servePersonalData, SYNCED_DATA_FILE } from "./personal-data.ts";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -17,6 +17,16 @@ describe("SYNCED_DATA_FILE", () => {
 describe("HEALTH_DATA_FILE", () => {
   it("points at data/health.json in the repo, wherever the server is started from", () => {
     expect(HEALTH_DATA_FILE).toBe(resolve(repoRoot, "data/health.json"));
+  });
+});
+
+describe("healthOutFile", () => {
+  it("uses HEALTH_OUT when it is set", () => {
+    expect(healthOutFile({ HEALTH_OUT: "/tmp/x/health.json" })).toBe("/tmp/x/health.json");
+  });
+  it("falls back to data/health.json when HEALTH_OUT is unset or empty", () => {
+    expect(healthOutFile({})).toBe(HEALTH_DATA_FILE);
+    expect(healthOutFile({ HEALTH_OUT: "" })).toBe(HEALTH_DATA_FILE);
   });
 });
 
