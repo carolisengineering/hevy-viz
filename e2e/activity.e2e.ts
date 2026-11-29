@@ -338,6 +338,72 @@ test.describe("detail page", () => {
     await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
   });
 
+  test("opens the three new pages", async ({ page }) => {
+    for (const [slug, label] of [
+      ["training", "Training days per week"],
+      ["weight", "Body weight"],
+      ["heart-rate", "Resting heart rate"],
+    ]) {
+      await page.goto(`/#/activity/${slug}`);
+      await expect(page.getByRole("heading", { name: label })).toBeVisible();
+      await expect(page.locator("path.series-line").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Year by year" })).toBeVisible();
+      expect(await yearRows(page).count()).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  test("words each new page for what it measures", async ({ page }) => {
+    await page.goto("/#/activity/training");
+    await expect(page.getByText("Days a week, by month and by year")).toBeVisible();
+    await expect(page.getByText(/^Hevy workouts start \w+ \d{4}$/)).toBeVisible();
+    await expect(page.getByText(/^Training days per week, by month\./)).toBeVisible();
+    await page.goto("/#/activity/heart-rate");
+    await expect(page.getByText("Averages, by month and by year")).toBeVisible();
+    await expect(page.getByText(/^Apple Watch data starts \w+ \d{4}$/)).toBeVisible();
+    await page.goto("/#/activity/weight");
+    await expect(page.getByText("Averages, by month and by year")).toBeVisible();
+    await expect(page.getByText(/data starts|workouts start/)).toHaveCount(0);
+  });
+
+  test("shows each year's change on the weight page only", async ({ page }) => {
+    await page.goto("/#/activity/weight");
+    await expect(page.locator("th", { hasText: "Change" })).toBeVisible();
+    await expect(page.locator("th", { hasText: /^Average$/ })).toBeVisible();
+    await expect(yearRows(page).first().locator("td").nth(3)).toHaveText(/^[−+]\d+\.\d lb$|^0\.0 lb$/);
+    await page.goto("/#/activity/steps");
+    await expect(yearRows(page).first()).toBeVisible();
+    await expect(page.locator("th", { hasText: "Change" })).toHaveCount(0);
+  });
+
+  test("labels the training table in days a week", async ({ page }) => {
+    await page.goto("/#/activity/training");
+    await expect(page.locator("th", { hasText: "Days a week" })).toBeVisible();
+    await expect(page.locator("th", { hasText: "Days covered" })).toBeVisible();
+    await expect(yearRows(page).first().locator("td").nth(1)).toHaveText(/a week$/);
+    await page.click("text=Show table");
+    await expect(page.locator(".activity-detail .box").first().locator("th", { hasText: "Days a week" })).toBeVisible();
+  });
+
+  test("says why the training page is empty beside a real export", async ({ page }) => {
+    const health = readHealthSample();
+    health.source = "apple-health";
+    await serveHealth(page, health);
+    await page.goto("/#/activity/training");
+    await page.click('button[role=radio]:has-text("90 days")');
+    await expect(page.getByText("No Hevy workouts to show beside this export.")).toBeVisible();
+    await expect(page.getByText("No data in this range.")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
+  });
+
+  test("follows the unit switch on the weight page", async ({ page }) => {
+    await page.goto("/#/activity/weight");
+    await page.click('button[role=radio]:has-text("kg")');
+    await expect(yearRows(page).first().locator("td").nth(1)).toHaveText(/^\d+\.\d kg$/);
+    await expect(yearRows(page).first().locator("td").nth(3)).toHaveText(/ kg$/);
+    await page.locator("rect.hit").focus();
+    await expect(page.locator(".tooltip")).toContainText("kg");
+  });
+
   test("exercise says where the Watch data starts", async ({ page }) => {
     await page.goto("/#/activity/exercise");
     await expect(page.getByText(/Apple Watch data starts \w+ \d{4}/)).toBeVisible();

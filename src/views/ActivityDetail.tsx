@@ -4,7 +4,18 @@ import { ActivityChart } from "../charts/ActivityChart";
 import { ActivityMonthTable } from "../components/ActivityMonthTable";
 import { ActivityTable } from "../components/ActivityTable";
 import { BackArrow } from "../components/ink";
-import { activityDays, ACTIVITY_MEASURES, firstDayOf, healthEndDay, healthWindow, monthlyAverages, yearlyAverages, type ActivityMeasureId } from "../core/health";
+import {
+  activityDays,
+  ACTIVITY_MEASURES,
+  firstDayOf,
+  healthEndDay,
+  healthWindow,
+  monthlyAverages,
+  trainingBesideHealth,
+  yearlyAverages,
+  yearlyChange,
+  type ActivityMeasureId,
+} from "../core/health";
 import { TIME_ZONE } from "../hooks/useTraining";
 import type { DateRange } from "../core/ranges";
 import type { Training } from "../core/training";
@@ -43,7 +54,10 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
   const months = useMemo(() => (days && w ? monthlyAverages(days, measure, w) : []), [days, w, measure]);
   const years = useMemo(() => (days && w ? yearlyAverages(days, measure, w) : []), [days, w, measure]);
   const format = useMemo(() => healthFormat(measure, unit), [measure, unit]);
+  const changes = useMemo(() => (measure === "weight" && days && w ? yearlyChange(days, measure, w) : undefined), [days, w, measure]);
   const info = ACTIVITY_MEASURES.find((m) => m.id === measure)!;
+  // Sample workouts never sit beside a real export, so that page has nothing to show in any range.
+  const trainingHidden = measure === "training" && health.status === "ready" && !trainingBesideHealth(training.data.source, health.data.source);
 
   let body;
   if (health.status === "loading") {
@@ -52,6 +66,8 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
     body = <p className="notice">{health.message}</p>;
   } else if (health.status === "none") {
     body = <p>No Apple Health data yet.</p>;
+  } else if (trainingHidden) {
+    body = <p>No Hevy workouts to show beside this export.</p>;
   } else if (months.length === 0) {
     body = (
       <div className="empty-state">
@@ -65,15 +81,23 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
     );
   } else {
     body = showTable ? (
-      <ActivityMonthTable months={months} measure={measure} unit={unit} />
+      <ActivityMonthTable months={months} measure={info} unit={unit} />
     ) : (
       <ActivityChart months={months} years={years} format={format} label={info.label} />
     );
   }
 
-  // Exercise and calories start with the Watch; the chart simply starts at the first month with data.
+  // A measure that starts with the Watch, or with the first Hevy workout, says when; the chart simply starts at the first month with data.
   const first = days ? firstDayOf(days, measure) : null;
-  const watchStart = (measure === "exercise" || measure === "calories") && first != null && w != null && w.from < first;
+  const startsInWindow = first != null && w != null && w.from < first;
+  const startLine =
+    startsInWindow && info.startNote === "before your Watch"
+      ? `Apple Watch data starts ${formatMonth(first.slice(0, 7))}`
+      : startsInWindow && info.startNote === "before your first workout"
+        ? `Hevy workouts start ${formatMonth(first.slice(0, 7))}`
+        : null;
+  const subtitle = measure === "training" ? "Days a week" : measure === "weight" || measure === "heart-rate" ? "Averages" : "Daily averages";
+  const help = measure === "training" ? "Training days per week, by month" : "Average over days with data, by month";
 
   return (
     <section className="activity-detail" aria-labelledby="activity-detail-title">
@@ -82,9 +106,9 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
         <h2 id="activity-detail-title" className="display">
           {info.label}
         </h2>
-        <p className="quiet">Daily averages, by month and by year</p>
+        <p className="quiet">{subtitle}, by month and by year</p>
       </div>
-      {watchStart && <p className="activity-asof">Apple Watch data starts {formatMonth(first.slice(0, 7))}</p>}
+      {startLine && <p className="activity-asof">{startLine}</p>}
       <div className="box chart-box">
         <div className="box-head">
           <h3>Month by month</h3>
@@ -96,8 +120,8 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
         </div>
         <p className="quiet small">
           {showTable
-            ? "Average over days with data, by month, newest first."
-            : "Average over days with data, by month. A raspberry mark shows each year's average; a month with no data leaves a break."}
+            ? `${help}, newest first.`
+            : `${help}. A raspberry mark shows each year's average; a month with no data leaves a break.`}
         </p>
         {body}
       </div>
@@ -106,7 +130,7 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
           <div className="box-head">
             <h3>Year by year</h3>
           </div>
-          <ActivityTable years={years} measure={measure} unit={unit} />
+          <ActivityTable years={years} measure={info} unit={unit} changes={changes} />
         </div>
       )}
     </section>
