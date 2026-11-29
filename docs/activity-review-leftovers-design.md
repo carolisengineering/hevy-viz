@@ -15,7 +15,7 @@ These six items were parked during the PR #20 review. Each one is small, but eac
 3. **"Synced" Health data.** Hevy data is synced and Health data is imported. Fix the wording in `plugins/personal-data.ts` (the comments at lines 1 and 41) and `e2e/fixtures.ts:2`. Only comments change.
 4. **Empty `HEALTH_OUT`** (`scripts/import-health.ts:13`). With `??`, an empty value is used as the output path and the import fails with a raw ENOENT error. Use `||` so an empty value means "not set" and the default file is used. Add a case to `scripts/import-health.test.ts`.
 5. **Inline route** (`e2e/activity.e2e.ts`, the test "keeps a real export's last days beside the Hevy sample"). Replace the inline `page.route` with `serveHealth(page, health)`, like every other test in the file.
-6. **Backwards step and distance records** (`scripts/health/aggregate.ts`, `HealthAggregator.add`). Skip a quantity record whose end is before its start, as sleep already does. Keep zero-length records: they go wholly to their start hour, as `splitByHour` documents. *(Owner's decision, approach A below.)* Add a test for each case to `scripts/health/aggregate.test.ts`.
+6. **Backwards step and distance records** (`scripts/health/aggregate.ts`, `HealthAggregator.add`). Keep counting them, wholly in their start hour, like zero-length records. No code change; tests pin the behavior and the comments say why. *(Owner's decision after the final review, 2026-11-29; see "Changed after review" below.)*
 
 ## Non-goals
 
@@ -34,8 +34,11 @@ These six items were parked during the PR #20 review. Each one is small, but eac
 
 The rest of the issue has one sensible fix per item.
 
+## Changed after review
+
+The owner first picked A. The final review found that the import drops each time's offset and keeps only the wall clock, so a real record that spans the fall-back hour (or a westward time-zone change) looks backwards: 01:59:30 to 01:00:10 for 40 real seconds. HealthKit never writes a truly backwards record, so in a real export the skip would only drop real steps, against the anti-goal above. The owner chose to undo the skip *(owner, 2026-11-29)*. These records count wholly in their start hour, as they did before this work, and they still mark the Watch as worn and feed workout step estimates.
+
 ## Left to the builder
 
 - The exact wording of the new comments in item 3.
-- Whether a backwards record should also be left out of the workout step estimates (`StepRecords`). It should, so all step figures follow the same rule: skip it before any of the quantity code runs.
 - Whether the item 1 test change belongs in `e2e/activity.e2e.ts` (it already checks `aria-label` against `/starts Jun 2025/`; tighten that to the new wording).

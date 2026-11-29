@@ -61,11 +61,12 @@ describe("HealthAggregator", () => {
     expect(run(steps("Phone", `${D} 09:15:00`, `${D} 09:15:00`, 7))).toEqual([{ date: D, steps: 7 }]);
   });
 
-  it("skips a step or distance record that ends before its start", () => {
-    const distance: HealthRecord = { kind: "quantity", type: "distance", source: "Phone", watch: false, start: `${D} 10:00:00`, end: `${D} 09:00:00`, value: 2, unit: "km" };
-    expect(run(steps("Phone", `${D} 10:00:00`, `${D} 09:00:00`, 500), distance)).toEqual([]);
-    // A backwards Watch record doesn't count as wearing the Watch, so the day's ring totals stay out.
-    expect(run(summary(D), steps("Watch", `${D} 10:00:00`, `${D} 09:00:00`, 500, true))).toEqual([]);
+  it("counts a record whose wall clock runs backwards across a clock change, in its start hour", () => {
+    // 40 real seconds across the fall-back hour: 01:59:30 -0500 to 01:00:10 -0600. Offsets are dropped, so the end looks earlier.
+    const distance: HealthRecord = { kind: "quantity", type: "distance", source: "Phone", watch: false, start: `${D} 01:59:30`, end: `${D} 01:00:10`, value: 0.03, unit: "km" };
+    expect(run(steps("Phone", `${D} 01:59:30`, `${D} 01:00:10`, 40), distance)).toEqual([{ date: D, steps: 40, distance_km: 0.03 }]);
+    // It still counts as wearing the Watch, so the day's ring totals stay in.
+    expect(run(summary(D), steps("Watch", `${D} 01:59:30`, `${D} 01:00:10`, 40, true))).toEqual([{ date: D, steps: 40, active_kcal: 500, exercise_min: 30 }]);
   });
 
   it("converts miles to kilometers and rounds to two decimals", () => {
@@ -189,13 +190,11 @@ describe("HealthAggregator step records", () => {
     expect(agg.steps.stepsIn(wallMs(`${D} 09:00:00`), wallMs(`${D} 09:10:00`))).toBe(400);
   });
 
-  it("leaves a backwards record out of workout estimates but keeps a zero-length one", () => {
+  it("keeps a record whose wall clock runs backwards across a clock change for workout estimates", () => {
     const agg = new HealthAggregator();
-    // Starts inside the window, so before the fix it counts whole.
-    agg.add(steps("Other Phone", `${D} 09:08:00`, `${D} 09:02:00`, 400, false, "iPhone"));
-    agg.add(steps("Phone", `${D} 09:05:00`, `${D} 09:05:00`, 7));
-    expect(agg.steps.stepsIn(wallMs(`${D} 09:00:00`), wallMs(`${D} 09:10:00`))).toBe(7);
-    expect(agg.devices.size).toBe(0);
+    agg.add(steps("Phone", `${D} 01:59:30`, `${D} 01:00:10`, 40, false, "iPhone"));
+    expect(agg.steps.stepsIn(wallMs(`${D} 01:30:00`), wallMs(`${D} 02:00:00`))).toBe(40);
+    expect(agg.devices).toEqual(new Map([["Phone", "iPhone"]]));
   });
 
   it("learns which sources are devices from their step records only", () => {
