@@ -1,6 +1,6 @@
 // Display formatting shared by every view, the chart and its table.
 import { parseDay } from "./core/dates";
-import { MEASURES, STEP_BAND_FLOORS, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
+import { MEASURES, STEP_BAND_FLOORS, type ActivityMeasureId, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
 import type { HealthDay, HealthWorkout } from "./core/types";
 import { METRIC_LABEL, type MetricId, type ProgressPoint } from "./core/progress";
 
@@ -164,9 +164,18 @@ const KM_PER_MILE = 1.609344;
 /** A distance in km as the header's unit shows it, to 0.1: miles for lb, km for kg. One conversion for the table and the chart. */
 const distanceText = (km: number, unit: Unit): string => (unit === "lb" ? km / KM_PER_MILE : km).toFixed(1);
 
-/** "8,412", "3.6 mi" or "5.9 km" (lb means miles), "41 min", "512 kcal", "7h05": one day's figure for a health measure. */
-export function formatHealth(measure: MeasureId, value: number, unit: Unit): string {
+/** A body weight in kg as the header's unit shows it, to 0.1. */
+const bodyWeightText = (kg: number, unit: Unit): string => (unit === "lb" ? kg / KG_PER_LB : kg).toFixed(1);
+
+/** "8,412", "3.6 mi" or "5.9 km" (lb means miles), "41 min", "512 kcal", "7h05", "2.5 a week", "152.4 lb", "58 bpm": a figure for an Activity measure. */
+export function formatHealth(measure: ActivityMeasureId, value: number, unit: Unit): string {
   switch (measure) {
+    case "training":
+      return `${value.toFixed(1)} a week`;
+    case "weight":
+      return `${bodyWeightText(value, unit)} ${unit}`;
+    case "heart-rate":
+      return `${Math.round(value)} bpm`;
     case "steps":
       return formatCount(Math.round(value));
     case "distance":
@@ -180,6 +189,13 @@ export function formatHealth(measure: MeasureId, value: number, unit: Unit): str
       return `${Math.floor(total / 60)}h${String(total % 60).padStart(2, "0")}`;
     }
   }
+}
+
+/** "−3.2 lb", "+1.0 lb" or "0.0 lb": a change in body weight, in the header's unit. */
+export function formatWeightChange(kg: number, unit: Unit): string {
+  const text = bodyWeightText(Math.abs(kg), unit);
+  if (Number(text) === 0) return `0.0 ${unit}`;
+  return `${kg > 0 ? "+" : "−"}${text} ${unit}`;
 }
 
 /** "7:45 AM · 42 min · 2.1 mi · about 4,600 steps · 190 kcal": only the parts the workout has. */
@@ -234,9 +250,15 @@ export function formatYearLabel(y: { year: string; partialFrom?: string; partial
  * the header unit's display value with the unit apart, and `scale` puts axis ticks on round display
  * values (miles, hours). No set text: a point is a month's average.
  */
-export function healthFormat(measure: MeasureId, unit: Unit): ChartFormat {
+export function healthFormat(measure: ActivityMeasureId, unit: Unit): ChartFormat {
   const base = { set: () => "", measure: "", scale: 1 };
   switch (measure) {
+    case "training":
+      return { ...base, value: (v) => v.toFixed(1), unit: "" };
+    case "weight":
+      return { ...base, value: (v) => bodyWeightText(v, unit), unit, scale: unit === "lb" ? 1 / KG_PER_LB : 1 };
+    case "heart-rate":
+      return { ...base, value: (v) => String(Math.round(v)), unit: "bpm" };
     case "distance":
       return { ...base, value: (v) => distanceText(v, unit), unit: unit === "lb" ? "mi" : "km", scale: unit === "lb" ? 1 / KM_PER_MILE : 1 };
     case "exercise":

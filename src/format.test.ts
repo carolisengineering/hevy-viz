@@ -12,6 +12,7 @@ import {
   formatDuration,
   formatFullDate,
   formatHealth,
+  formatWeightChange,
   formatYearLabel,
   healthFormat,
   formatLogDate,
@@ -172,6 +173,34 @@ describe("healthFormat", () => {
     expect([healthFormat("calories", "lb").value(512.4), healthFormat("calories", "lb").unit]).toEqual(["512", "kcal"]);
     const sleep = healthFormat("sleep", "lb");
     expect([sleep.value(425), sleep.unit, sleep.scale]).toEqual(["7h05", "", 1 / 60]);
+  });
+});
+
+describe("the activity tab's added measures", () => {
+  it("writes training days, body weight and resting heart rate", () => {
+    expect(formatHealth("training", 2.5, "lb")).toBe("2.5 a week");
+    expect(formatHealth("weight", 69.12, "lb")).toBe("152.4 lb");
+    expect(formatHealth("weight", 69.12, "kg")).toBe("69.1 kg");
+    expect(formatHealth("heart-rate", 57.6, "kg")).toBe("58 bpm");
+  });
+
+  it("charts them with the unit apart, weight following the switch", () => {
+    const t = healthFormat("training", "lb");
+    expect([t.value(2.5), t.unit]).toEqual(["2.5", ""]);
+    const lb = healthFormat("weight", "lb");
+    expect([lb.value(69.12), lb.unit, lb.scale]).toEqual(["152.4", "lb", 1 / 0.45359237]);
+    const kg = healthFormat("weight", "kg");
+    expect([kg.value(69.12), kg.unit, kg.scale]).toEqual(["69.1", "kg", 1]);
+    const hr = healthFormat("heart-rate", "lb");
+    expect([hr.value(57.6), hr.unit]).toEqual(["58", "bpm"]);
+  });
+
+  it("signs a year's weight change, with a true minus", () => {
+    expect(formatWeightChange(-1.45, "lb")).toBe("\u22123.2 lb");
+    expect(formatWeightChange(0.46, "kg")).toBe("+0.5 kg");
+    expect(formatWeightChange(0.4536, "lb")).toBe("+1.0 lb");
+    expect(formatWeightChange(0, "kg")).toBe("0.0 kg");
+    expect(formatWeightChange(-0.01, "lb")).toBe("0.0 lb");
   });
 });
 

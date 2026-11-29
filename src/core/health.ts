@@ -3,10 +3,31 @@
 import { addDays, toLocalDay } from "./dates";
 import { windowFor, type DateRange, type DayWindow } from "./ranges";
 import type { Training } from "./training";
-import type { HealthDataset, HealthDay } from "./types";
+import type { HealthDataset, HealthDay, HevyDataset } from "./types";
 
 export type MeasureId = "steps" | "distance" | "exercise" | "calories" | "sleep";
 
+/** Every row of the Activity tab: training days from Hevy, the five Health measures, then weight and resting heart rate. */
+export type ActivityMeasureId = "training" | MeasureId | "weight" | "heart-rate";
+
+/** A Health day, plus its training value when Hevy covers it: 7 on a training day and 0 on any other, so a month's average is days a week. */
+export interface ActivityDay extends HealthDay {
+  training_week?: number;
+}
+
+export interface ActivityMeasure {
+  id: ActivityMeasureId;
+  key: keyof Omit<ActivityDay, "date">;
+  label: string;
+  /** The table of years' value column. */
+  averageLabel: string;
+  /** The table of years' count column. */
+  daysLabel: string;
+  /** Where the measure's line starts, when the window starts earlier. */
+  startNote?: "before your Watch" | "before your first workout";
+}
+
+/** The five Health measures the Last 4 weeks card and the calendar's day totals show. */
 export const MEASURES: readonly { id: MeasureId; key: keyof Omit<HealthDay, "date">; label: string }[] = [
   { id: "steps", key: "steps", label: "Steps per day" },
   { id: "distance", key: "distance_km", label: "Distance per day" },
@@ -15,7 +36,23 @@ export const MEASURES: readonly { id: MeasureId; key: keyof Omit<HealthDay, "dat
   { id: "sleep", key: "sleep_min", label: "Sleep per night" },
 ];
 
-const keyOf = (measure: MeasureId) => MEASURES.find((m) => m.id === measure)!.key;
+const WATCH_MEASURES: ReadonlySet<ActivityMeasureId> = new Set(["exercise", "calories", "heart-rate"]);
+const daily = (m: (typeof MEASURES)[number]): ActivityMeasure => ({
+  ...m,
+  averageLabel: "Daily average",
+  daysLabel: "Days with data",
+  ...(WATCH_MEASURES.has(m.id) && { startNote: "before your Watch" as const }),
+});
+
+/** The Activity tab's rows, in order. */
+export const ACTIVITY_MEASURES: readonly ActivityMeasure[] = [
+  { id: "training", key: "training_week", label: "Training days per week", averageLabel: "Days a week", daysLabel: "Days covered", startNote: "before your first workout" },
+  ...MEASURES.map(daily),
+  { id: "weight", key: "weight_kg", label: "Body weight", averageLabel: "Average", daysLabel: "Days with data" },
+  { id: "heart-rate", key: "resting_hr", label: "Resting heart rate", averageLabel: "Average", daysLabel: "Days with data", startNote: "before your Watch" },
+];
+
+const keyOf = (measure: ActivityMeasureId) => ACTIVITY_MEASURES.find((m) => m.id === measure)!.key;
 
 export interface MonthAverage {
   month: string; // "YYYY-MM"
@@ -24,7 +61,7 @@ export interface MonthAverage {
 }
 
 /** Days inside `w` that have a value for `measure`, with that value. */
-function valuesIn(days: readonly HealthDay[], measure: MeasureId, w: DayWindow): { date: string; value: number }[] {
+function valuesIn(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): { date: string; value: number }[] {
   const key = keyOf(measure);
   const out: { date: string; value: number }[] = [];
   for (const d of days) {
@@ -48,7 +85,7 @@ function groupAverages(values: { date: string; value: number }[], length: number
 }
 
 /** Average per calendar month over days in `w` with a value. A month with no values is left out. */
-export function monthlyAverages(days: readonly HealthDay[], measure: MeasureId, w: DayWindow): MonthAverage[] {
+export function monthlyAverages(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): MonthAverage[] {
   return groupAverages(valuesIn(days, measure, w), 7).map(({ key, value, days }) => ({ month: key, value, days }));
 }
 
@@ -66,8 +103,8 @@ export interface YearAverage {
  * start, or the measure's own first day when that is later (exercise before the Watch).
  */
 export function yearlyAverages(
-  days: readonly HealthDay[],
-  measure: MeasureId,
+  days: readonly ActivityDay[],
+  measure: ActivityMeasureId,
   w: DayWindow,
 ): YearAverage[] {
   const first = firstDayOf(days, measure);
@@ -82,21 +119,59 @@ export function yearlyAverages(
 }
 
 /** Average over days in `w` with a value; null when there are none. */
-export function windowAverage(days: readonly HealthDay[], measure: MeasureId, w: DayWindow): number | null {
+export function windowAverage(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): number | null {
   const values = valuesIn(days, measure, w);
   return values.length === 0 ? null : values.reduce((sum, v) => sum + v.value, 0) / values.length;
 }
 
 /** The most recent month before the one containing `endDay` that has any value. */
-export function latestCompleteMonth(days: readonly HealthDay[], measure: MeasureId, endDay: string): MonthAverage | null {
+export function latestCompleteMonth(days: readonly ActivityDay[], measure: ActivityMeasureId, endDay: string): MonthAverage | null {
   const months = monthlyAverages(days, measure, { from: "", to: addDays(`${endDay.slice(0, 7)}-01`, -1) });
   return months.at(-1) ?? null;
 }
 
 /** The first day with a value for `measure`, or null. Days are ascending. */
-export function firstDayOf(days: readonly HealthDay[], measure: MeasureId): string | null {
+export function firstDayOf(days: readonly ActivityDay[], measure: ActivityMeasureId): string | null {
   const key = keyOf(measure);
   return days.find((d) => d[key] != null)?.date ?? null;
+}
+
+/** Per year in `w`: its last month's average minus its first month's; null for a year with only one month. */
+export function yearlyChange(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): Map<string, number | null> {
+  const byYear = new Map<string, MonthAverage[]>();
+  for (const m of monthlyAverages(days, measure, w)) {
+    const year = m.month.slice(0, 4);
+    byYear.set(year, [...(byYear.get(year) ?? []), m]);
+  }
+  return new Map([...byYear].map(([year, months]) => [year, months.length < 2 ? null : months.at(-1)!.value - months[0]!.value]));
+}
+
+/** Whether Hevy's workouts may sit beside the Health data: invented sample workouts never sit beside a real export. */
+export function trainingBesideHealth(trainingSource: HevyDataset["source"], healthSource: HealthDataset["source"]): boolean {
+  return !(trainingSource === "sample" && healthSource === "apple-health");
+}
+
+/**
+ * The last day the training data speaks for. The sample's own last day; for real data, the earlier of
+ * the range's end and the last sync, so weeks since a stale sync aren't counted as rest. Null when the
+ * sync time can't be read.
+ */
+export function trainingCoverEnd(training: Training, timeZone: string): string | null {
+  if (training.data.source === "sample") return training.endDay;
+  const synced = training.data.synced_at;
+  if (Number.isNaN(Date.parse(synced))) return null;
+  const syncDay = toLocalDay(synced, timeZone);
+  return syncDay < training.endDay ? syncDay : training.endDay;
+}
+
+/** `days` with `training_week` on every day from the first workout to `coverEnd`: 7 on a training day, 0 otherwise. Sorted by date. */
+export function withTrainingWeek(days: readonly HealthDay[], training: Training, coverEnd: string | null): ActivityDay[] {
+  if (coverEnd === null || training.days.size === 0) return [...days];
+  const rows = new Map<string, ActivityDay>(days.map((d) => [d.date, d]));
+  for (let date = training.firstDay; date <= coverEnd; date = addDays(date, 1)) {
+    rows.set(date, { ...rows.get(date), date, training_week: training.days.has(date) ? 7 : 0 });
+  }
+  return [...rows.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 /** The days `range` covers ending on `endDay`; all time starts at the first health day. */
@@ -191,7 +266,7 @@ export function recentStretch(health: HealthDataset, training: Training, timeZon
 
   const rows: StretchRow[] = [];
   // Sample workouts never sit beside a real export.
-  if (!(hevyIsSample && health.source === "apple-health")) rows.push(trainingRow(training, dates, timeZone));
+  if (trainingBesideHealth(training.data.source, health.source)) rows.push(trainingRow(training, dates, timeZone));
   for (const { id } of MEASURES) {
     const recent = meanIn(health.days, id, { from, to });
     const usual = meanIn(health.days, id, { from: dates.usualFrom, to: usualTo });
