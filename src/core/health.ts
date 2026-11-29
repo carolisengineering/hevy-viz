@@ -174,6 +174,12 @@ export function withTrainingWeek(days: readonly HealthDay[], training: Training,
   return [...rows.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
+/** The Activity tab's days: the Health days, with training days from Hevy wherever its workouts may sit beside them. */
+export function activityDays(health: HealthDataset, training: Training, timeZone: string): ActivityDay[] {
+  const coverEnd = trainingBesideHealth(training.data.source, health.source) ? trainingCoverEnd(training, timeZone) : null;
+  return withTrainingWeek(health.days, training, coverEnd);
+}
+
 /** The days `range` covers ending on `endDay`; all time starts at the first health day. */
 export function healthWindow(range: DateRange, endDay: string, days: readonly HealthDay[]): DayWindow {
   return windowFor(range, endDay, days[0]?.date ?? "");

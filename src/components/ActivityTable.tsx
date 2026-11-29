@@ -1,10 +1,10 @@
-import type { MeasureId, YearAverage } from "../core/health";
+import type { ActivityMeasureId, YearAverage } from "../core/health";
 import { formatCount, formatHealth, formatYearLabel, type Unit } from "../format";
 
 interface Props {
   /** Oldest first; shown newest first. */
   years: readonly YearAverage[];
-  measure: MeasureId;
+  measure: ActivityMeasureId;
   unit: Unit;
 }
 

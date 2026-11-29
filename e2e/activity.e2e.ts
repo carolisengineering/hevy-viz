@@ -3,27 +3,76 @@ import { expect, readHealthSample, serveHealth, serveSynced, syncedEndingDaysAgo
 
 const rows = (page: import("@playwright/test").Page) => page.locator(".activity-row");
 
-test("shows five measures in order, each a link to its page", async ({ page }) => {
+const LABELS = [
+  "Training days per week",
+  "Steps per day",
+  "Distance per day",
+  "Exercise per day",
+  "Active calories per day",
+  "Sleep per night",
+  "Body weight",
+  "Resting heart rate",
+];
+
+test("shows eight measures in order, each a link to its page", async ({ page }) => {
   await page.goto("/#/activity");
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await expect(page.getByText("Apple Health data as of Nov 13, 2026")).toBeVisible();
-  await expect(rows(page)).toHaveCount(5);
-  await expect(rows(page).locator(".activity-label")).toHaveText([
-    "Steps per day",
-    "Distance per day",
-    "Exercise per day",
-    "Active calories per day",
-    "Sleep per night",
-  ]);
+  await expect(rows(page)).toHaveCount(8);
+  await expect(rows(page).locator(".activity-label")).toHaveText(LABELS);
   const hrefs = await rows(page).evaluateAll((els) => els.map((el) => el.getAttribute("href")));
-  expect(hrefs).toEqual(["steps", "distance", "exercise", "calories", "sleep"].map((m) => `#/activity/${m}`));
-  await expect(rows(page).first()).toHaveAttribute("aria-label", /Steps per day.*average/);
+  expect(hrefs).toEqual(["training", "steps", "distance", "exercise", "calories", "sleep", "weight", "heart-rate"].map((m) => `#/activity/${m}`));
+  await expect(rows(page).nth(1)).toHaveAttribute("aria-label", /Steps per day.*average/);
+  await expect(rows(page).first().locator(".activity-value strong")).toHaveText(/^\d\.\d a week$/);
+  await expect(rows(page).nth(6).locator(".activity-value strong")).toHaveText(/^\d+\.\d lb$/);
+  await expect(rows(page).nth(7).locator(".activity-value strong")).toHaveText(/^\d+ bpm$/);
 });
 
 test("says where the Watch data starts", async ({ page }) => {
   await page.goto("/#/activity");
-  await expect(rows(page).nth(2)).toContainText("before your Watch");
-  await expect(rows(page).nth(0)).not.toContainText("before your Watch");
+  await expect(rows(page).nth(3)).toContainText("before your Watch");
+  await expect(rows(page).nth(1)).not.toContainText("before your Watch");
+});
+
+test("says where training and the Watch start", async ({ page }) => {
+  await page.goto("/#/activity");
+  // The sample's workouts start in the window's first month, so there is no blank stretch to explain.
+  await expect(rows(page).first().locator(".activity-sub")).toHaveCount(0);
+  await expect(rows(page).nth(7).locator(".activity-sub")).toHaveText("before your Watch");
+  await expect(rows(page).nth(6).locator(".activity-sub")).toHaveCount(0);
+});
+
+test("leaves training out beside a real export when Hevy is the sample", async ({ page }) => {
+  const health = readHealthSample();
+  health.source = "apple-health";
+  await serveHealth(page, health);
+  await page.goto("/#/activity");
+  await expect(rows(page)).toHaveCount(7);
+  await expect(rows(page).first().locator(".activity-label")).toHaveText("Steps per day");
+});
+
+test("loads an export made before weight and heart rate", async ({ page }) => {
+  const health = readHealthSample();
+  health.days = health.days.map(({ weight_kg: _w, resting_hr: _hr, ...rest }) => rest);
+  await serveHealth(page, health);
+  await page.goto("/#/activity");
+  await expect(rows(page).nth(6)).toContainText("No data in this range");
+  await expect(rows(page).nth(7)).toContainText("No data in this range");
+  await expect(rows(page).nth(7)).not.toContainText("before your Watch");
+  for (const i of [0, 1, 2, 3, 4, 5]) await expect(rows(page).nth(i).locator("path.activity-line")).toBeAttached();
+});
+
+test("stops the training row at a stale sync", async ({ page }) => {
+  // Hevy last synced Sep 14, 60 days before the sample export of Nov 13; its last workout was that day.
+  const syncedAt = Date.parse("2026-09-14T20:00:00Z");
+  const hevy = syncedEndingDaysAgo(Math.round((Date.now() - syncedAt) / 86_400_000));
+  hevy.synced_at = new Date(syncedAt).toISOString();
+  await serveSynced(page, hevy);
+  await serveHealth(page, readHealthSample());
+  await page.goto("/#/activity");
+  await expect(rows(page).nth(1).locator(".activity-when")).toHaveText("Oct");
+  // The weeks since the sync aren't drawn as rest: the row's last month is the sync's.
+  await expect(rows(page).first().locator(".activity-when")).toHaveText("Sep");
 });
 
 test("says so when a measure has no data in the range", async ({ page }) => {
@@ -37,8 +86,8 @@ test("says so when a measure has no data in the range", async ({ page }) => {
   await serveHealth(page, health);
   await page.goto("/#/activity");
   await page.click('button[role=radio]:has-text("90 days")');
-  await expect(rows(page).nth(4)).toContainText("No data in this range");
-  await expect(rows(page).nth(0)).not.toContainText("No data in this range");
+  await expect(rows(page).nth(5)).toContainText("No data in this range");
+  await expect(rows(page).nth(1)).not.toContainText("No data in this range");
 });
 
 test("says when a measure that isn't the Watch's starts, in words", async ({ page }) => {
@@ -50,10 +99,10 @@ test("says when a measure that isn't the Watch's starts, in words", async ({ pag
   });
   await serveHealth(page, health);
   await page.goto("/#/activity");
-  await expect(rows(page).nth(4).locator(".activity-sub")).toHaveText("starts Jun 2025");
-  await expect(rows(page).nth(4)).toHaveAttribute("aria-label", /starts Jun 2025/);
-  await expect(rows(page).nth(0).locator(".activity-sub")).toHaveCount(0);
-  await expect(rows(page).nth(2).locator(".activity-sub")).toHaveText("before your Watch");
+  await expect(rows(page).nth(5).locator(".activity-sub")).toHaveText("starts Jun 2025");
+  await expect(rows(page).nth(5)).toHaveAttribute("aria-label", /starts Jun 2025/);
+  await expect(rows(page).nth(1).locator(".activity-sub")).toHaveCount(0);
+  await expect(rows(page).nth(3).locator(".activity-sub")).toHaveText("before your Watch");
 });
 
 test("draws a dot for each month that stands alone in a row", async ({ page }) => {
@@ -66,7 +115,7 @@ test("draws a dot for each month that stands alone in a row", async ({ page }) =
   await serveHealth(page, health);
   await page.goto("/#/activity");
   // Jun stands alone; Aug and Sep are joined by a line segment.
-  await expect(rows(page).nth(4).locator(".activity-dot")).toHaveCount(1);
+  await expect(rows(page).nth(5).locator(".activity-dot")).toHaveCount(1);
 });
 
 test("explains how to import when there is no health data", async ({ page }) => {
@@ -87,7 +136,7 @@ test("ends on the export date when the export is older than today", async ({ pag
   await page.goto("/#/activity");
   await expect(page.getByText("Apple Health data as of Aug 20, 2026")).toBeVisible();
   // July is the last complete month before the export; today's end day would name a later one.
-  await expect(rows(page).first().locator(".activity-when")).toHaveText("Jul");
+  await expect(rows(page).nth(1).locator(".activity-when")).toHaveText("Jul");
   await expect(page.locator(".activity-tick").last()).toHaveText("Aug");
 });
 
@@ -105,7 +154,7 @@ test("keeps a real export's last days beside the Hevy sample", async ({ page }) 
 
 test("marks the month of the latest figure and labels the timeline", async ({ page }) => {
   await page.goto("/#/activity");
-  await expect(page.locator(".activity-mark")).toHaveCount(5);
+  await expect(page.locator(".activity-mark")).toHaveCount(8);
   await expect(page.locator(".activity-tick").first()).toBeVisible();
   await page.click('button[role=radio]:has-text("90 days")');
   await expect(page.locator(".activity-tick").last()).toHaveText("Nov");
@@ -114,16 +163,16 @@ test("marks the month of the latest figure and labels the timeline", async ({ pa
 test("keeps the Watch note clear of the line", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/activity");
-  const note = rows(page).nth(2).locator(".activity-sub");
+  const note = rows(page).nth(3).locator(".activity-sub");
   await expect(note).toHaveText("before your Watch");
-  const [n, chart] = await Promise.all([note.boundingBox(), rows(page).nth(2).locator(".activity-chart").boundingBox()]);
+  const [n, chart] = await Promise.all([note.boundingBox(), rows(page).nth(3).locator(".activity-chart").boundingBox()]);
   expect(n!.y + n!.height <= chart!.y + 1 || n!.x + n!.width <= chart!.x + 1).toBe(true);
 });
 
 test("says nothing about the Watch in a window that has it", async ({ page }) => {
   await page.goto("/#/activity");
   await page.click('button[role=radio]:has-text("90 days")');
-  await expect(rows(page).nth(2)).not.toContainText("before your Watch");
+  await expect(rows(page).nth(3)).not.toContainText("before your Watch");
 });
 
 /** Ten years of steps and nothing else, 2016-03-01 to 2026-11-13. */
@@ -168,13 +217,13 @@ test.describe("detail page", () => {
 
   test("opens from the Steps row with a back link to Activity", async ({ page }) => {
     await page.goto("/#/activity");
-    await rows(page).first().click();
+    await rows(page).nth(1).click();
     await expect(page).toHaveURL(/#\/activity\/steps$/);
     await expect(page.getByRole("heading", { name: "Steps per day" })).toBeVisible();
     await expect(page.locator("a.back")).toHaveText("Activity");
     await page.locator("a.back").click();
     await expect(page).toHaveURL(/#\/activity$/);
-    await expect(rows(page)).toHaveCount(5);
+    await expect(rows(page)).toHaveCount(8);
   });
 
   test("arrow keys move a tooltip showing the month and value", async ({ page }) => {

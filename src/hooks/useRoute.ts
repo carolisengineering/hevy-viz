@@ -1,14 +1,14 @@
 // Hash routing for the views: #/, #/exercises, #/exercises/<id>, #/balance, #/calendar, #/calendar/<day>, #/activity, #/activity/<measure>.
 import { useCallback, useSyncExternalStore } from "react";
 import { addDays, parseDay } from "../core/dates";
-import { MEASURES, type MeasureId } from "../core/health";
+import { ACTIVITY_MEASURES, type ActivityMeasureId } from "../core/health";
 
 export type Route =
   | { view: "overview" }
   | { view: "exercises"; exerciseId?: string }
   | { view: "balance" }
   | { view: "calendar"; day?: string }
-  | { view: "activity"; measure?: MeasureId };
+  | { view: "activity"; measure?: ActivityMeasureId };
 
 /** A "YYYY-MM-DD" day that exists on the calendar (so not Feb 30). */
 const isDay = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseDay(s).getTime()) && addDays(s, 0) === s;
@@ -27,7 +27,7 @@ export function parseRoute(hash: string): Route {
   if (view === "balance") return { view: "balance" };
   if (view === "calendar") return id && isDay(id) ? { view: "calendar", day: id } : { view: "calendar" };
   if (view === "activity") {
-    const measure = MEASURES.find((m) => m.id === id)?.id;
+    const measure = ACTIVITY_MEASURES.find((m) => m.id === id)?.id;
     return measure ? { view: "activity", measure } : { view: "activity" };
   }
   if (view === "exercises") return id ? { view: "exercises", exerciseId: decode(id) } : { view: "exercises" };

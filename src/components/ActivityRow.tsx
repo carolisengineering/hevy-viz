@@ -1,6 +1,5 @@
-import { firstDayOf, latestCompleteMonth, monthlyAverages, windowAverage, type MeasureId } from "../core/health";
+import { firstDayOf, latestCompleteMonth, monthlyAverages, windowAverage, type ActivityDay, type ActivityMeasure } from "../core/health";
 import type { DayWindow } from "../core/ranges";
-import type { HealthDay } from "../core/types";
 import { formatHealth, formatMonthShort, type Unit } from "../format";
 import { routeHref } from "../hooks/useRoute";
 import { monthsIn } from "./ActivityAxis";
@@ -10,8 +9,8 @@ const H = 40;
 const PAD = 6;
 
 interface Props {
-  measure: { id: MeasureId; label: string };
-  days: readonly HealthDay[];
+  measure: ActivityMeasure;
+  days: readonly ActivityDay[];
   /** The shared window, so every row's months line up. */
   window: DayWindow;
   unit: Unit;
@@ -59,12 +58,12 @@ export function ActivityRow({ measure, days, window: w, unit }: Props) {
   // The dashed average starts where this measure's data does inside the window.
   const averageFrom = averages.length ? (column.get(averages[0].month)! / months.length) * W : 0;
 
-  // "before your Watch": exercise and calories start with the Watch, so the stretch before their first day
-  // (or the whole window, when it ends first) is not missing data. It is said under the row's name.
-  const beforeWatch = (measure.id === "exercise" || measure.id === "calories") && first != null && w.from < first;
-  // Any other measure that starts inside the window says so, so the blank stretch before it is not a mystery.
-  const startsLater = !beforeWatch && measure.id !== "exercise" && measure.id !== "calories" && first != null && w.from < first;
-  const startsText = startsLater ? `starts ${formatMonthShort(first.slice(0, 7), "")}` : null;
+  // A measure whose line starts in a later month than the window says why the stretch before it is blank, under the
+  // row's name: "before your Watch" or "before your first workout" when the source starts then (so it is not missing
+  // data), else "starts Mon YYYY". That covers a window that ends before the measure's first day, too.
+  const startsAfter = first != null && first.slice(0, 7) > w.from.slice(0, 7);
+  const startNote = startsAfter ? (measure.startNote ?? null) : null;
+  const startsText = startsAfter && !measure.startNote ? `starts ${formatMonthShort(first.slice(0, 7), "")}` : null;
 
   const latestText = latest ? formatHealth(measure.id, latest.value, unit) : null;
   const latestMonth = latest ? formatMonthShort(latest.month, currentYear) : null;
@@ -72,7 +71,7 @@ export function ActivityRow({ measure, days, window: w, unit }: Props) {
     measure.label,
     latest ? `${latestMonth}: ${latestText}` : "no complete month yet",
     average == null ? "no data in this range" : `average ${formatHealth(measure.id, average, unit)} in this range`,
-    ...(beforeWatch ? ["range starts before your Watch data"] : []),
+    ...(startNote ? [`range starts ${startNote}`] : []),
     ...(startsText ? [`range ${startsText}`] : []),
   ].join(", ");
 
@@ -80,7 +79,7 @@ export function ActivityRow({ measure, days, window: w, unit }: Props) {
     <a className="activity-row" href={routeHref({ view: "activity", measure: measure.id })} aria-label={label}>
       <span className="activity-name">
         <span className="activity-label">{measure.label}</span>
-        {beforeWatch && <span className="activity-sub">before your Watch</span>}
+        {startNote && <span className="activity-sub">{startNote}</span>}
         {startsText && <span className="activity-sub">{startsText}</span>}
       </span>
       <span className="activity-chart">
@@ -102,7 +101,7 @@ export function ActivityRow({ measure, days, window: w, unit }: Props) {
           <span key={l.month} className="activity-dot" style={{ left: `${l.left}%`, top: `${l.top}%` }} />
         ))}
         {mark && <span className="activity-mark" style={{ left: `${mark.left}%`, top: `${mark.top}%` }} />}
-        {average == null && !beforeWatch && <span className="activity-note">No data in this range</span>}
+        {average == null && !startNote && <span className="activity-note">No data in this range</span>}
       </span>
       <span className="activity-value">
         {latest ? (

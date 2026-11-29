@@ -4,7 +4,8 @@ import { ActivityChart } from "../charts/ActivityChart";
 import { ActivityMonthTable } from "../components/ActivityMonthTable";
 import { ActivityTable } from "../components/ActivityTable";
 import { BackArrow } from "../components/ink";
-import { firstDayOf, healthEndDay, healthWindow, MEASURES, monthlyAverages, yearlyAverages, type MeasureId } from "../core/health";
+import { activityDays, ACTIVITY_MEASURES, firstDayOf, healthEndDay, healthWindow, monthlyAverages, yearlyAverages, type ActivityMeasureId } from "../core/health";
+import { TIME_ZONE } from "../hooks/useTraining";
 import type { DateRange } from "../core/ranges";
 import type { Training } from "../core/training";
 import { formatMonth, healthFormat, type Unit } from "../format";
@@ -14,7 +15,7 @@ import { routeHref } from "../hooks/useRoute";
 interface Props {
   training: Training;
   health: HealthState;
-  measure: MeasureId;
+  measure: ActivityMeasureId;
   range: DateRange;
   unit: Unit;
   /** Whether the Hevy data is the sample, whose end day says nothing about a real health export. */
@@ -34,13 +35,15 @@ export function ActivityDetail({ training, health, measure, range, unit, hevyIsS
   const [showTable, setShowTable] = useState(false);
   // A detail page opens at its top, not at the list's scroll position.
   useLayoutEffect(() => window.scrollTo(0, 0), [measure]);
-  const days = health.status === "ready" ? health.data.days : undefined;
+  const healthDays = health.status === "ready" ? health.data.days : undefined;
+  const days = useMemo(() => (health.status === "ready" ? activityDays(health.data, training, TIME_ZONE) : undefined), [health, training]);
   const endDay = health.status === "ready" ? healthEndDay(training.endDay, health.data, hevyIsSample) : "";
-  const w = useMemo(() => days && healthWindow(range, endDay, days), [days, range, endDay]);
+  // All time starts at the first Health day, as on the tab.
+  const w = useMemo(() => healthDays && healthWindow(range, endDay, healthDays), [healthDays, range, endDay]);
   const months = useMemo(() => (days && w ? monthlyAverages(days, measure, w) : []), [days, w, measure]);
   const years = useMemo(() => (days && w ? yearlyAverages(days, measure, w) : []), [days, w, measure]);
   const format = useMemo(() => healthFormat(measure, unit), [measure, unit]);
-  const info = MEASURES.find((m) => m.id === measure)!;
+  const info = ACTIVITY_MEASURES.find((m) => m.id === measure)!;
 
   let body;
   if (health.status === "loading") {
