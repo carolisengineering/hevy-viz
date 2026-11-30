@@ -1,6 +1,6 @@
 # Body weight, resting heart rate and training days on the Activity tab: design
 
-**Status:** proposed 2026-11-27. Approved 2026-11-27.
+**Status:** implemented in PR #26, merged 2026-11-29. Proposed and approved 2026-11-27.
 **Scope:** one PR. Follows the four Apple Health projects; picks up "Body weight and resting heart rate are in the export too and can join a later project" from `docs/activity-history-design.md`.
 Choices are the author's unless marked as the owner's.
 
