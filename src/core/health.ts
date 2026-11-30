@@ -10,13 +10,23 @@ export type MeasureId = "steps" | "distance" | "exercise" | "calories" | "sleep"
 /** Every row of the Activity tab: training days from Hevy, the five Health measures, then weight and resting heart rate. */
 export type ActivityMeasureId = "training" | MeasureId | "weight" | "heart-rate";
 
+/** Every row of the Sleep tab. */
+export type SleepMeasureId = "asleep" | "deep" | "rem" | "core" | "awake" | "heart-rate" | "respiratory" | "temperature";
+
+export type HealthMeasureId = ActivityMeasureId | SleepMeasureId;
+
+/** Why a measure's line starts after the window does. */
+export type StartNote = "before your Watch" | "before your first workout" | "before sleep stages" | "before your Watch measured it";
+
 /** A Health day, plus its training value when Hevy covers it: 7 on a training day and 0 on any other, so a month's average is days a week. */
 export interface ActivityDay extends HealthDay {
   training_week?: number;
+  /** Wrist temperature minus the median of all nights, °C. Derived by `sleepDays`, never stored. */
+  temp_change_c?: number;
 }
 
-export interface ActivityMeasure {
-  id: ActivityMeasureId;
+export interface HealthMeasure<Id extends HealthMeasureId = HealthMeasureId> {
+  id: Id;
   key: keyof Omit<ActivityDay, "date">;
   label: string;
   /** The table of years' value column. */
@@ -24,8 +34,11 @@ export interface ActivityMeasure {
   /** The table of years' count column. */
   daysLabel: string;
   /** Where the measure's line starts, when the window starts earlier. */
-  startNote?: "before your Watch" | "before your first workout";
+  startNote?: StartNote;
 }
+
+export type ActivityMeasure = HealthMeasure<ActivityMeasureId>;
+export type SleepMeasure = HealthMeasure<SleepMeasureId>;
 
 /** The five Health measures the Last 4 weeks card and the calendar's day totals show. */
 export const MEASURES: readonly { id: MeasureId; key: keyof Omit<HealthDay, "date">; label: string }[] = [
@@ -52,7 +65,39 @@ export const ACTIVITY_MEASURES: readonly ActivityMeasure[] = [
   { id: "heart-rate", key: "resting_hr", label: "Resting heart rate", averageLabel: "Average", daysLabel: "Days with data", startNote: "before your Watch" },
 ];
 
-const keyOf = (measure: ActivityMeasureId) => ACTIVITY_MEASURES.find((m) => m.id === measure)!.key;
+const nightly = { averageLabel: "Average", daysLabel: "Nights with data" } as const;
+const stage = (id: SleepMeasureId, key: SleepMeasure["key"], label: string): SleepMeasure => ({ id, key, label, ...nightly, startNote: "before sleep stages" });
+const restingHeartRate = ACTIVITY_MEASURES.find((m) => m.id === "heart-rate")!;
+
+/** The Sleep tab's rows, in order. */
+export const SLEEP_MEASURES: readonly SleepMeasure[] = [
+  { id: "asleep", key: "sleep_min", label: "Time asleep", ...nightly },
+  stage("deep", "deep_min", "Deep sleep"),
+  stage("rem", "rem_min", "REM sleep"),
+  stage("core", "core_min", "Core sleep"),
+  stage("awake", "awake_min", "Awake"),
+  { ...restingHeartRate, id: "heart-rate", ...nightly },
+  { id: "respiratory", key: "resp_rate", label: "Respiratory rate", ...nightly, startNote: "before your Watch" },
+  { id: "temperature", key: "temp_change_c", label: "Wrist temperature", ...nightly, startNote: "before your Watch measured it" },
+];
+
+// Heart rate is in both lists with the same key.
+const KEYS = new Map<HealthMeasureId, HealthMeasure["key"]>([...ACTIVITY_MEASURES, ...SLEEP_MEASURES].map((m) => [m.id, m.key]));
+const keyOf = (measure: HealthMeasureId) => KEYS.get(measure)!;
+
+/** The middle value, or the mean of the middle two; null for none. */
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/** The Sleep tab's days: each night with a wrist temperature also gets its change from the median of every night in the file, so the usual doesn't move with the range. */
+export function sleepDays(days: readonly HealthDay[]): ActivityDay[] {
+  const usual = median(days.flatMap((d) => (d.wrist_temp_c === undefined ? [] : [d.wrist_temp_c])));
+  return days.map((d) => (d.wrist_temp_c === undefined || usual === null ? d : { ...d, temp_change_c: d.wrist_temp_c - usual }));
+}
 
 export interface MonthAverage {
   month: string; // "YYYY-MM"
@@ -61,7 +106,7 @@ export interface MonthAverage {
 }
 
 /** Days inside `w` that have a value for `measure`, with that value. */
-function valuesIn(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): { date: string; value: number }[] {
+function valuesIn(days: readonly ActivityDay[], measure: HealthMeasureId, w: DayWindow): { date: string; value: number }[] {
   const key = keyOf(measure);
   const out: { date: string; value: number }[] = [];
   for (const d of days) {
@@ -85,7 +130,7 @@ function groupAverages(values: { date: string; value: number }[], length: number
 }
 
 /** Average per calendar month over days in `w` with a value. A month with no values is left out. */
-export function monthlyAverages(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): MonthAverage[] {
+export function monthlyAverages(days: readonly ActivityDay[], measure: HealthMeasureId, w: DayWindow): MonthAverage[] {
   return groupAverages(valuesIn(days, measure, w), 7).map(({ key, value, days }) => ({ month: key, value, days }));
 }
 
@@ -104,7 +149,7 @@ export interface YearAverage {
  */
 export function yearlyAverages(
   days: readonly ActivityDay[],
-  measure: ActivityMeasureId,
+  measure: HealthMeasureId,
   w: DayWindow,
 ): YearAverage[] {
   const first = firstDayOf(days, measure);
@@ -119,25 +164,25 @@ export function yearlyAverages(
 }
 
 /** Average over days in `w` with a value; null when there are none. */
-export function windowAverage(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): number | null {
+export function windowAverage(days: readonly ActivityDay[], measure: HealthMeasureId, w: DayWindow): number | null {
   const values = valuesIn(days, measure, w);
   return values.length === 0 ? null : values.reduce((sum, v) => sum + v.value, 0) / values.length;
 }
 
 /** The most recent month before the one containing `endDay` that has any value. */
-export function latestCompleteMonth(days: readonly ActivityDay[], measure: ActivityMeasureId, endDay: string): MonthAverage | null {
+export function latestCompleteMonth(days: readonly ActivityDay[], measure: HealthMeasureId, endDay: string): MonthAverage | null {
   const months = monthlyAverages(days, measure, { from: "", to: addDays(`${endDay.slice(0, 7)}-01`, -1) });
   return months.at(-1) ?? null;
 }
 
 /** The first day with a value for `measure`, or null. Days are ascending. */
-export function firstDayOf(days: readonly ActivityDay[], measure: ActivityMeasureId): string | null {
+export function firstDayOf(days: readonly ActivityDay[], measure: HealthMeasureId): string | null {
   const key = keyOf(measure);
   return days.find((d) => d[key] != null)?.date ?? null;
 }
 
 /** Per year in `w`: its last month's average minus its first month's; null for a year with only one month. */
-export function yearlyChange(days: readonly ActivityDay[], measure: ActivityMeasureId, w: DayWindow): Map<string, number | null> {
+export function yearlyChange(days: readonly ActivityDay[], measure: HealthMeasureId, w: DayWindow): Map<string, number | null> {
   const byYear = new Map<string, MonthAverage[]>();
   for (const m of monthlyAverages(days, measure, w)) {
     const year = m.month.slice(0, 4);

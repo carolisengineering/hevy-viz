@@ -13,8 +13,11 @@ import {
   healthWindow,
   latestCompleteMonth,
   MEASURES,
+  median,
   monthlyAverages,
   recentStretch,
+  SLEEP_MEASURES,
+  sleepDays,
   stepBand,
   trainingBesideHealth,
   trainingCoverEnd,
@@ -469,5 +472,86 @@ describe("yearlyChange", () => {
         ["2026", null],
       ]),
     );
+  });
+});
+
+describe("SLEEP_MEASURES", () => {
+  it("lists the eight sleep rows in order", () => {
+    expect(SLEEP_MEASURES.map((m) => m.label)).toEqual([
+      "Time asleep",
+      "Deep sleep",
+      "REM sleep",
+      "Core sleep",
+      "Awake",
+      "Resting heart rate",
+      "Respiratory rate",
+      "Wrist temperature",
+    ]);
+    expect(SLEEP_MEASURES.map((m) => m.id)).toEqual(["asleep", "deep", "rem", "core", "awake", "heart-rate", "respiratory", "temperature"]);
+    expect(SLEEP_MEASURES.map((m) => m.key)).toEqual(["sleep_min", "deep_min", "rem_min", "core_min", "awake_min", "resting_hr", "resp_rate", "temp_change_c"]);
+  });
+
+  it("labels the tables in nights and says where each measure starts", () => {
+    expect(new Set(SLEEP_MEASURES.map((m) => `${m.averageLabel}/${m.daysLabel}`))).toEqual(new Set(["Average/Nights with data"]));
+    expect(SLEEP_MEASURES.map((m) => m.startNote)).toEqual([
+      undefined,
+      "before sleep stages",
+      "before sleep stages",
+      "before sleep stages",
+      "before sleep stages",
+      "before your Watch",
+      "before your Watch",
+      "before your Watch measured it",
+    ]);
+  });
+
+  it("leaves the Activity rows as they were", () => {
+    expect(ACTIVITY_MEASURES.map((m) => [m.label, m.averageLabel, m.daysLabel])).toContainEqual(["Resting heart rate", "Average", "Days with data"]);
+    expect(MEASURES.map((m) => m.id)).toEqual(["steps", "distance", "exercise", "calories", "sleep"]);
+  });
+});
+
+describe("median", () => {
+  it("is the middle value, or the mean of the middle two", () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([1, 2, 3, 4])).toBe(2.5);
+    expect(median([])).toBeNull();
+  });
+});
+
+describe("sleepDays", () => {
+  const night = (date: string, wrist_temp_c?: number): HealthDay => ({ date, sleep_min: 420, ...(wrist_temp_c != null && { wrist_temp_c }) });
+
+  it("gives each night its wrist temperature's change from the median of all nights", () => {
+    const got = sleepDays([night("2026-03-01", 35.0), night("2026-03-02", 35.4), night("2026-03-03", 35.2)]);
+    expect(got.map((d) => d.temp_change_c)).toEqual([expect.closeTo(-0.2), expect.closeTo(0.2), expect.closeTo(0)]);
+  });
+
+  it("returns a day without a wrist temperature unchanged", () => {
+    const plain = night("2026-03-04");
+    const got = sleepDays([night("2026-03-03", 35.2), plain]);
+    expect(got[1]).toEqual(plain);
+    expect(got[1]).not.toHaveProperty("temp_change_c");
+  });
+
+  it("gives a one-night file a change of 0, never NaN", () => {
+    expect(sleepDays([night("2026-03-03", 35.2)])[0]!.temp_change_c).toBe(0);
+  });
+
+  it("averages the changes by month, and stages over nights with a value", () => {
+    const w = { from: "2026-01-01", to: "2026-12-31" };
+    const days = sleepDays([night("2026-03-01", 35.0), night("2026-03-02", 35.4), night("2026-04-01", 35.2), night("2026-04-02", 35.6)]);
+    // median 35.3: March −0.3 and +0.1, April −0.1 and +0.3
+    expect(monthlyAverages(days, "temperature", w)).toEqual([
+      { month: "2026-03", value: expect.closeTo(-0.1), days: 2 },
+      { month: "2026-04", value: expect.closeTo(0.1), days: 2 },
+    ]);
+    const staged: HealthDay[] = [{ date: "2026-03-01", deep_min: 40 }, { date: "2026-03-02", sleep_min: 400 }, { date: "2026-03-03", deep_min: 60 }];
+    expect(monthlyAverages(staged, "deep", w)).toEqual([{ month: "2026-03", value: 50, days: 2 }]);
+  });
+
+  it("finds the first night with respiratory rate", () => {
+    const days: HealthDay[] = [{ date: "2026-03-01", sleep_min: 400 }, { date: "2026-03-02", resp_rate: 14.6 }];
+    expect(firstDayOf(days, "respiratory")).toBe("2026-03-02");
   });
 });
