@@ -1,0 +1,79 @@
+import type { HealthDataset } from "../src/core/types.ts";
+import { expect, readHealthSample, serveHealth, serveSynced, syncedEndingDaysAgo, test } from "./fixtures.ts";
+
+const rows = (page: import("@playwright/test").Page) => page.locator(".activity-row");
+
+const LABELS = ["Time asleep", "Deep sleep", "REM sleep", "Core sleep", "Awake", "Resting heart rate", "Respiratory rate", "Wrist temperature"];
+const IDS = ["asleep", "deep", "rem", "core", "awake", "heart-rate", "respiratory", "temperature"];
+const COMPARED = "Wrist temperature is compared with your usual over all nights, not Apple's baseline.";
+
+/** The health sample as an export made before sleep stages, respiratory rate and wrist temperature were imported. */
+function beforeSleepStages(): HealthDataset {
+  const health = readHealthSample();
+  health.days = health.days.map(({ deep_min: _d, rem_min: _r, core_min: _c, awake_min: _a, resp_rate: _b, wrist_temp_c: _t, ...rest }) => rest);
+  return health;
+}
+
+test("shows eight sleep measures in order, each a link to its page", async ({ page }) => {
+  await page.goto("/#/sleep");
+  await expect(page.getByRole("heading", { name: "Sleep", exact: true })).toBeVisible();
+  await expect(page.getByText("Averages, month by month")).toBeVisible();
+  await expect(page.getByText("Apple Health data as of Nov 13, 2026")).toBeVisible();
+  await expect(rows(page)).toHaveCount(8);
+  await expect(rows(page).locator(".activity-label")).toHaveText(LABELS);
+  const hrefs = await rows(page).evaluateAll((els) => els.map((el) => el.getAttribute("href")));
+  expect(hrefs).toEqual(IDS.map((m) => `#/sleep/${m}`));
+  const value = (i: number) => rows(page).nth(i).locator(".activity-value strong");
+  await expect(value(0)).toHaveText(/^\dh\d\d$/);
+  await expect(value(1)).toHaveText(/^\d+ min$/);
+  await expect(value(5)).toHaveText(/^\d+ bpm$/);
+  await expect(value(6)).toHaveText(/^\d+\.\d breaths\/min$/);
+  await expect(value(7)).toHaveText(/^([+−]\d+\.\d|0\.0) °F$/);
+  await expect(page.locator(".stretch")).toHaveCount(0);
+});
+
+test("puts the Sleep tab after Activity", async ({ page }) => {
+  await page.goto("/#/sleep/deep");
+  const tabs = page.getByRole("navigation", { name: "Views" }).getByRole("link");
+  await expect(tabs).toHaveText(["Overview", "Exercises", "Balance", "Calendar", "Activity", "Sleep"]);
+  await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+});
+
+test("says where each measure starts", async ({ page }) => {
+  await page.goto("/#/sleep");
+  const sub = (i: number) => rows(page).nth(i).locator(".activity-sub");
+  await expect(sub(0)).toHaveText("starts Jun 2025");
+  for (const i of [1, 2, 3, 4]) await expect(sub(i)).toHaveText("before sleep stages");
+  for (const i of [5, 6]) await expect(sub(i)).toHaveText("before your Watch");
+  await expect(sub(7)).toHaveText("before your Watch measured it");
+});
+
+test("says what temperature is compared with", async ({ page }) => {
+  await page.goto("/#/sleep");
+  await expect(page.getByText(COMPARED)).toBeVisible();
+  await expect(rows(page).nth(7)).toHaveAttribute("aria-label", /compared with your usual over all nights, not Apple's baseline$/);
+});
+
+test("follows the unit switch on wrist temperature", async ({ page }) => {
+  await page.goto("/#/sleep");
+  await page.click('button[role=radio]:has-text("kg")');
+  await expect(rows(page).nth(7).locator(".activity-value strong")).toHaveText(/°C$/);
+});
+
+test("loads an export made before sleep stages", async ({ page }) => {
+  await serveHealth(page, beforeSleepStages());
+  await page.goto("/#/sleep");
+  for (const i of [1, 2, 3, 4, 6, 7]) {
+    await expect(rows(page).nth(i)).toContainText("No data in this range");
+    await expect(rows(page).nth(i).locator(".activity-sub")).toHaveCount(0);
+  }
+  for (const i of [0, 5]) await expect(rows(page).nth(i).locator("path.activity-line")).toBeAttached();
+});
+
+test("explains how to import when there is no health data", async ({ page }) => {
+  await serveSynced(page, syncedEndingDaysAgo(0));
+  await serveHealth(page, null);
+  await page.goto("/#/sleep");
+  await expect(page.getByText("npm run health")).toBeVisible();
+  await expect(rows(page)).toHaveCount(0);
+});

@@ -1,27 +1,31 @@
-import { firstDayOf, latestCompleteMonth, monthlyAverages, windowAverage, type ActivityDay, type ActivityMeasure } from "../core/health";
+import { firstDayOf, latestCompleteMonth, monthlyAverages, windowAverage, type ActivityDay, type HealthMeasure, type HealthMeasureId } from "../core/health";
 import type { DayWindow } from "../core/ranges";
-import { formatHealth, formatMonthShort, type Unit } from "../format";
-import { routeHref } from "../hooks/useRoute";
+import { formatHealth, formatMonthShort, TEMPERATURE_COMPARED, type Unit } from "../format";
 import { monthsIn } from "./ActivityAxis";
 
 const W = 520;
 const H = 40;
 const PAD = 6;
 
+/** What a screen reader hears last on a row whose value needs explaining. */
+const ROW_NOTES: Partial<Record<HealthMeasureId, string>> = { temperature: TEMPERATURE_COMPARED };
+
 interface Props {
-  measure: ActivityMeasure;
+  measure: HealthMeasure;
   days: readonly ActivityDay[];
   /** The shared window, so every row's months line up. */
   window: DayWindow;
   unit: Unit;
+  /** The measure's page. */
+  href: string;
 }
 
 /**
- * One measure on the Activity tab: its label, a line of monthly averages across the shared window
+ * One measure on the Activity or Sleep tab: its label, a line of monthly averages across the shared window
  * with a dashed line at the window's average, and the latest complete month's value on the right.
  * The whole row is one link to the measure's page.
  */
-export function ActivityRow({ measure, days, window: w, unit }: Props) {
+export function ActivityRow({ measure, days, window: w, unit, href }: Props) {
   const months = monthsIn(w);
   const averages = monthlyAverages(days, measure.id, w);
   const average = windowAverage(days, measure.id, w);
@@ -73,10 +77,11 @@ export function ActivityRow({ measure, days, window: w, unit }: Props) {
     average == null ? "no data in this range" : `average ${formatHealth(measure.id, average, unit)} in this range`,
     ...(startNote ? [`no data ${startNote}`] : []),
     ...(startsText ? [`data ${startsText}`] : []),
+    ...(ROW_NOTES[measure.id] ? [ROW_NOTES[measure.id]] : []),
   ].join(", ");
 
   return (
-    <a className="activity-row" href={routeHref({ view: "activity", measure: measure.id })} aria-label={label}>
+    <a className="activity-row" href={href} aria-label={label}>
       <span className="activity-name">
         <span className="activity-label">{measure.label}</span>
         {startNote && <span className="activity-sub">{startNote}</span>}

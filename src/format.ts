@@ -167,6 +167,9 @@ const distanceText = (km: number, unit: Unit): string => (unit === "lb" ? km / K
 /** A body weight in kg as the header's unit shows it, to 0.1. */
 const bodyWeightText = (kg: number, unit: Unit): string => (unit === "lb" ? kg / KG_PER_LB : kg).toFixed(1);
 
+/** What a wrist temperature change is measured from. */
+export const TEMPERATURE_COMPARED = "compared with your usual over all nights, not Apple's baseline";
+
 /** A change in wrist temperature, signed, to 0.1: °F for lb and °C for kg. The number without its unit. */
 const tempChangeText = (celsius: number, unit: Unit): string => {
   const text = Math.abs(unit === "lb" ? celsius * 1.8 : celsius).toFixed(1);

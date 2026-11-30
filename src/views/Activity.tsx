@@ -2,6 +2,7 @@ import "./Activity.css";
 import { useMemo } from "react";
 import { ActivityAxis } from "../components/ActivityAxis";
 import { ActivityRow } from "../components/ActivityRow";
+import { HealthImportHelp } from "../components/HealthImportHelp";
 import { StretchCard } from "../components/StretchCard";
 import { toLocalDay } from "../core/dates";
 import { activityDays, ACTIVITY_MEASURES, healthEndDay, healthWindow, recentStretch, trainingBesideHealth } from "../core/health";
@@ -10,6 +11,7 @@ import type { Training } from "../core/training";
 import type { HealthDataset } from "../core/types";
 import { formatDate, type Unit } from "../format";
 import type { HealthState } from "../hooks/useHealth";
+import { routeHref } from "../hooks/useRoute";
 import { TIME_ZONE } from "../hooks/useTraining";
 
 interface Props {
@@ -41,15 +43,7 @@ export function Activity({ training, health, range, unit, hevyIsSample }: Props)
   } else if (health.status === "error") {
     body = <p className="notice">{health.message}</p>;
   } else if (health.status === "none") {
-    body = (
-      <div className="activity-empty">
-        <p>No Apple Health data yet.</p>
-        <p className="quiet">
-          On your iPhone, open Health, tap your profile, then Export All Health Data, and send the zip to this computer. Then run{" "}
-          <code>npm run health -- &lt;path to export.zip&gt;</code>.
-        </p>
-      </div>
-    );
+    body = <HealthImportHelp />;
   } else {
     const { data } = health;
     // All time starts at the first Health day; workouts before it are on the Hevy tabs.
@@ -61,7 +55,7 @@ export function Activity({ training, health, range, unit, hevyIsSample }: Props)
         <p className="activity-asof">Apple Health data as of {formatDate(data.export_date)}</p>
         <div className="activity-rows">
           {measures.map((m) => (
-            <ActivityRow key={m.id} measure={m} days={days!} window={w} unit={unit} />
+            <ActivityRow key={m.id} measure={m} days={days!} window={w} unit={unit} href={routeHref({ view: "activity", measure: m.id })} />
           ))}
           <ActivityAxis window={w} />
         </div>
