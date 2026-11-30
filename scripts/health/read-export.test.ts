@@ -70,10 +70,10 @@ describe("parseLine", () => {
       source: "Watch",
       start: "2025-03-03 23:00:00",
       end: "2025-03-04 06:00:00",
-      asleep: true,
+      stage: "rem",
     });
-    expect(parseLine(sleepLine("HKCategoryValueSleepAnalysisInBed"))).toMatchObject({ asleep: false });
-    expect(parseLine(sleepLine("HKCategoryValueSleepAnalysisAwake"))).toMatchObject({ asleep: false });
+    expect(parseLine(sleepLine("HKCategoryValueSleepAnalysisInBed"))).toMatchObject({ stage: "other" });
+    expect(parseLine(sleepLine("HKCategoryValueSleepAnalysisAwake"))).toMatchObject({ stage: "awake" });
   });
 
   it("parses ActivitySummary and ExportDate", () => {
@@ -161,7 +161,7 @@ describe("importLines", () => {
       source: "apple-health",
       imported_at: "2026-11-25T17:00:00.000Z",
       export_date: "2026-11-25",
-      days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420, weight_kg: 68.13, resting_hr: 58 }],
+      days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420, core_min: 420, deep_min: 0, rem_min: 0, awake_min: 0, weight_kg: 68.13, resting_hr: 58 }],
       workouts: [],
     });
     expect(progress.at(-1)).toBe(doc.length);

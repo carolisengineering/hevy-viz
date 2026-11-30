@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { HealthDataset } from "../../src/core/types.ts";
-import { HealthAggregator, type HealthRecord } from "./aggregate.ts";
+import { HealthAggregator, type HealthRecord, type SleepStage } from "./aggregate.ts";
 import { WorkoutReader } from "./workouts.ts";
 import { DATE_TIME, attributes } from "./xml.ts";
 
@@ -35,6 +35,15 @@ const num = (record: keyof typeof NAMES, name: string, value: string | undefined
   return Number.isFinite(n) ? n : fail(record, `${name} is missing or not a number`);
 };
 
+const SLEEP_VALUE = "HKCategoryValueSleepAnalysis";
+const NAMED_STAGES: ReadonlyMap<string, SleepStage> = new Map([["AsleepCore", "core"], ["AsleepDeep", "deep"], ["AsleepREM", "rem"], ["Awake", "awake"]]);
+
+/** Any other Asleep value (Asleep, AsleepUnspecified, a future one) is unspecified; anything else (InBed) is other. */
+function sleepStage(value: string): SleepStage {
+  const name = value.startsWith(SLEEP_VALUE) ? value.slice(SLEEP_VALUE.length) : "";
+  return NAMED_STAGES.get(name) ?? (name.startsWith("Asleep") ? "unspecified" : "other");
+}
+
 /** The record a line of export.xml holds, or null for any other line. Parses only the wanted tags. Throws on a wanted line it can't read. */
 export function parseLine(line: string): ParsedLine | null {
   const text = line.trim();
@@ -63,7 +72,7 @@ export function parseLine(line: string): ParsedLine | null {
       source: a.sourceName ?? "",
       start: wall("sleep", a.startDate),
       end: wall("sleep", a.endDate),
-      asleep: (a.value ?? "").startsWith("HKCategoryValueSleepAnalysisAsleep"),
+      stage: sleepStage(a.value ?? ""),
     };
   }
   if (text.startsWith(PREFIXES.weight)) {

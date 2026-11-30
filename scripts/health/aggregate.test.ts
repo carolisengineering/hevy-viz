@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { HealthDay } from "../../src/core/types.ts";
-import { HealthAggregator, ON_FOOT, pickWeight, StepRecords, toKilograms, wallMs, WEIGHT_SOURCE_ORDER, type DeviceKind, type HealthRecord } from "./aggregate.ts";
+import {
+  HealthAggregator,
+  ON_FOOT,
+  pickStages,
+  pickWeight,
+  StepRecords,
+  toKilograms,
+  wallMs,
+  WEIGHT_SOURCE_ORDER,
+  type DeviceKind,
+  type HealthRecord,
+  type SleepStage,
+  type StageTotals,
+} from "./aggregate.ts";
 
 const D = "2025-03-04";
 const steps = (source: string, start: string, end: string, value: number, watch = false, device?: DeviceKind): HealthRecord => ({
@@ -14,7 +27,9 @@ const steps = (source: string, start: string, end: string, value: number, watch 
   value,
   unit: "count",
 });
-const sleep = (source: string, start: string, end: string, asleep = true): HealthRecord => ({ kind: "sleep", source, start, end, asleep });
+const sleep = (source: string, start: string, end: string, stage: SleepStage = "unspecified"): HealthRecord => ({ kind: "sleep", source, start, end, stage });
+const breaths = (start: string, value: number): HealthRecord => ({ kind: "respiratory", start, value });
+const temp = (end: string, celsius: number): HealthRecord => ({ kind: "wristTemp", end, celsius });
 const summary = (date: string, activeEnergy = 500, exerciseMin = 30, activeEnergyUnit = "kcal"): HealthRecord => ({
   kind: "summary",
   date,
@@ -92,9 +107,12 @@ describe("HealthAggregator", () => {
   });
 
   it("ignores InBed and Awake", () => {
-    expect(run(sleep("Watch", `${D} 01:00:00`, `${D} 06:00:00`, false))).toEqual([]);
-    const days = run(sleep("Watch", `${D} 01:00:00`, `${D} 06:00:00`, false), steps("Phone", `${D} 09:00:00`, `${D} 09:10:00`, 10));
+    expect(run(sleep("Watch", `${D} 01:00:00`, `${D} 06:00:00`, "other"))).toEqual([]);
+    const days = run(sleep("Watch", `${D} 01:00:00`, `${D} 06:00:00`, "other"), steps("Phone", `${D} 09:00:00`, `${D} 09:10:00`, 10));
     expect(days[0]).not.toHaveProperty("sleep_min");
+    expect(run(sleep("Watch", `${D} 01:00:00`, `${D} 06:00:00`, "awake"), steps("Phone", `${D} 09:00:00`, `${D} 09:10:00`, 10))).toEqual([
+      { date: D, steps: 10 },
+    ]);
   });
 
   it("skips an asleep interval that ends at or before its start", () => {
@@ -259,5 +277,128 @@ describe("pickWeight", () => {
 
   it("treats two unlisted sources as equal and takes the earlier reading", () => {
     expect(pickWeight([{ source: "B", start: `${D} 09:00:00`, kg: 70 }, { source: "A", start: `${D} 08:00:00`, kg: 71 }])).toBe(71);
+  });
+});
+
+const N = "2025-03-03"; // the evening before D
+const noStages = { core_min: 0, deep_min: 0, rem_min: 0, awake_min: 0 };
+
+describe("HealthAggregator sleep stages", () => {
+  it("takes stages from the Watch and leaves time asleep unchanged", () => {
+    const days = run(
+      sleep("Watch", `${N} 23:00:00`, `${D} 02:00:00`, "core"),
+      sleep("Watch", `${D} 02:00:00`, `${D} 03:00:00`, "deep"),
+      sleep("Watch", `${D} 03:00:00`, `${D} 05:00:00`, "rem"),
+      sleep("Watch", `${D} 05:00:00`, `${D} 05:15:00`, "awake"),
+      sleep("Phone", `${N} 22:30:00`, `${D} 06:00:00`),
+    );
+    expect(days).toEqual([{ date: D, sleep_min: 450, core_min: 180, deep_min: 60, rem_min: 120, awake_min: 15 }]);
+  });
+
+  it("takes one source's stages and never adds two", () => {
+    const days = run(
+      sleep("A", `${D} 00:00:00`, `${D} 02:00:00`, "core"),
+      sleep("A", `${D} 02:00:00`, `${D} 02:30:00`, "deep"),
+      sleep("A", `${D} 02:30:00`, `${D} 03:30:00`, "rem"),
+      sleep("B", `${D} 00:00:00`, `${D} 01:40:00`, "core"),
+      sleep("B", `${D} 01:40:00`, `${D} 02:00:00`, "deep"),
+      sleep("B", `${D} 02:00:00`, `${D} 02:40:00`, "rem"),
+      sleep("B", `${D} 02:40:00`, `${D} 03:40:00`, "awake"),
+    );
+    expect(days).toEqual([{ date: D, sleep_min: 210, core_min: 100, deep_min: 20, rem_min: 40, awake_min: 60 }]);
+  });
+
+  it("writes no stages for a night without them", () => {
+    expect(run(sleep("Phone", `${N} 23:00:00`, `${D} 06:00:00`))).toEqual([{ date: D, sleep_min: 420 }]);
+  });
+
+  it("writes no stages from a source with only Awake", () => {
+    const days = run(sleep("Sleep App", `${N} 22:30:00`, `${N} 23:00:00`, "awake"), sleep("Sleep App", `${N} 23:00:00`, `${D} 06:00:00`));
+    expect(days).toEqual([{ date: D, sleep_min: 420 }]);
+  });
+
+  it("merges overlapping intervals of one stage within a source", () => {
+    const days = run(sleep("Watch", `${D} 01:00:00`, `${D} 02:00:00`, "deep"), sleep("Watch", `${D} 01:30:00`, `${D} 02:30:00`, "deep"));
+    expect(days).toEqual([{ date: D, sleep_min: 90, ...noStages, deep_min: 90 }]);
+  });
+
+  it("files stages under the morning and a nap's under its own day", () => {
+    const days = run(sleep("Watch", `${D} 14:00:00`, `${D} 14:30:00`, "core"), sleep("Watch", `${D} 23:30:00`, "2025-03-05 06:30:00", "core"));
+    expect(days).toEqual([
+      { date: D, sleep_min: 30, ...noStages, core_min: 30 },
+      { date: "2025-03-05", sleep_min: 420, ...noStages, core_min: 420 },
+    ]);
+  });
+
+  it("skips a stage interval that ends at or before its start", () => {
+    const days = run(
+      sleep("Watch", `${D} 01:00:00`, `${D} 06:00:00`, "core"),
+      sleep("Watch", `${D} 06:00:00`, `${D} 06:00:00`, "deep"),
+      sleep("Watch", `${D} 07:00:00`, `${D} 05:00:00`, "rem"),
+      sleep("Watch", `${D} 08:00:00`, `${D} 07:00:00`, "awake"),
+    );
+    expect(days).toEqual([{ date: D, sleep_min: 300, ...noStages, core_min: 300 }]);
+  });
+});
+
+describe("HealthAggregator respiratory rate", () => {
+  const night = sleep("Watch", `${N} 23:00:00`, `${D} 06:00:00`);
+
+  it("averages respiratory readings during sleep only", () => {
+    expect(run(night, breaths(`${D} 01:00:00`, 14), breaths(`${D} 04:00:00`, 15), breaths(`${D} 12:00:00`, 20))).toEqual([
+      { date: D, sleep_min: 420, resp_rate: 14.5 },
+    ]);
+  });
+
+  it("counts a respiratory reading at the edge of sleep", () => {
+    expect(run(night, breaths(`${N} 23:00:00`, 14), breaths(`${D} 06:00:00`, 16))).toEqual([{ date: D, sleep_min: 420, resp_rate: 15 }]);
+  });
+
+  it("writes no respiratory rate on a night with no sleep", () => {
+    expect(run(breaths(`${D} 01:00:00`, 14), breaths(`${D} 04:00:00`, 15))).toEqual([]);
+  });
+
+  it("files a nap's respiratory reading under the nap's day", () => {
+    const days = run(
+      sleep("Watch", `${D} 14:00:00`, `${D} 14:30:00`),
+      breaths(`${D} 14:10:00`, 15),
+      sleep("Watch", `${D} 23:30:00`, "2025-03-05 06:30:00"),
+      breaths("2025-03-05 02:00:00", 13),
+    );
+    expect(days).toEqual([
+      { date: D, sleep_min: 30, resp_rate: 15 },
+      { date: "2025-03-05", sleep_min: 420, resp_rate: 13 },
+    ]);
+  });
+
+  it("rounds respiratory rate to one decimal", () => {
+    expect(run(night, breaths(`${D} 01:00:00`, 14), breaths(`${D} 02:00:00`, 15), breaths(`${D} 03:00:00`, 15))).toEqual([
+      { date: D, sleep_min: 420, resp_rate: 14.7 },
+    ]);
+  });
+});
+
+describe("HealthAggregator wrist temperature", () => {
+  it("averages two wrist temperatures in a night", () => {
+    expect(run(temp(`${D} 06:00:00`, 35.1), temp(`${D} 07:00:00`, 35.4))).toEqual([{ date: D, wrist_temp_c: 35.25 }]);
+  });
+
+  it("files a wrist temperature under the morning its night ends", () => {
+    expect(run(temp("2025-03-04 06:30:00", 35.2))).toEqual([{ date: D, wrist_temp_c: 35.2 }]);
+  });
+});
+
+describe("pickStages", () => {
+  const totals = (core: number, deep: number, rem: number, awake: number): StageTotals => ({ core, deep, rem, awake });
+
+  it("breaks a tie by source name", () => {
+    const a = totals(60, 20, 20, 0);
+    const b = totals(50, 20, 20, 10);
+    expect(pickStages(new Map([["B", b], ["A", a]]))).toBe(a);
+  });
+
+  it("is null when no source has core, deep or REM", () => {
+    expect(pickStages(new Map([["Sleep App", totals(0, 0, 0, 30)]]))).toBeNull();
+    expect(pickStages(new Map())).toBeNull();
   });
 });
