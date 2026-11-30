@@ -20,6 +20,7 @@ import {
   formatMonth,
   formatPointSet,
   formatShortDate,
+  formatTempChange,
   formatValue,
   formatWeight,
   stepBandLabel,
@@ -324,5 +325,34 @@ describe("health workout text", () => {
     expect(workoutAppText("Apple Watch")).toBe("Apple Watch");
     expect(workoutAppText("Strava")).toBe("Strava");
     expect(workoutAppText("Lose It!")).toBe("logged in Lose It!");
+  });
+});
+
+describe("the sleep measures' formats", () => {
+  it("writes stages in minutes, respiratory rate in breaths and time asleep as sleep", () => {
+    expect(formatHealth("deep", 52.4, "lb")).toBe("52 min");
+    expect(formatHealth("awake", 7.6, "kg")).toBe("8 min");
+    expect(formatHealth("respiratory", 14.62, "lb")).toBe("14.6 breaths/min");
+    expect(formatHealth("asleep", 425, "lb")).toBe("7h05");
+  });
+
+  it("writes a temperature change with its sign, in °F for lb and °C for kg", () => {
+    expect(formatTempChange(0.22, "lb")).toBe("+0.4 °F");
+    expect(formatTempChange(-0.2, "kg")).toBe("−0.2 °C");
+    expect(formatTempChange(0.01, "lb")).toBe("0.0 °F");
+    expect(formatTempChange(-0.01, "kg")).toBe("0.0 °C");
+    expect(formatHealth("temperature", 0.22, "lb")).toBe("+0.4 °F");
+  });
+
+  it("puts each sleep measure on its chart with the unit apart", () => {
+    const deep = healthFormat("deep", "lb");
+    expect([deep.value(52.4), deep.unit]).toEqual(["52", "min"]);
+    const resp = healthFormat("respiratory", "lb");
+    expect([resp.value(14.62), resp.unit]).toEqual(["14.6", "breaths/min"]);
+    expect(healthFormat("asleep", "lb").value(425)).toBe("7h05");
+    const f = healthFormat("temperature", "lb");
+    expect([f.value(0.22), f.unit, f.scale]).toEqual(["+0.4", "°F", 1.8]);
+    const c = healthFormat("temperature", "kg");
+    expect([c.value(-0.2), c.unit, c.scale]).toEqual(["−0.2", "°C", 1]);
   });
 });

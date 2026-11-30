@@ -18,6 +18,7 @@ import { Calendar } from "./views/Calendar";
 import { ExerciseDetail } from "./views/ExerciseDetail";
 import { Exercises, INITIAL_LIST_VIEW, type ListView } from "./views/Exercises";
 import { Overview } from "./views/Overview";
+import { Sleep } from "./views/Sleep";
 
 const UNITS: readonly Unit[] = ["kg", "lb"];
 
@@ -101,6 +102,7 @@ function Dashboard({ data, skipped }: { data: HevyDataset; skipped: number }) {
           <ActivityDetail
             training={training}
             health={health}
+            view="activity"
             measure={route.measure}
             range={range}
             unit={unit}
@@ -109,6 +111,19 @@ function Dashboard({ data, skipped }: { data: HevyDataset; skipped: number }) {
           />
         ) : route.view === "activity" ? (
           <Activity training={training} health={health} range={range} unit={unit} hevyIsSample={data.source === "sample"} />
+        ) : route.view === "sleep" && route.measure != null ? (
+          <ActivityDetail
+            training={training}
+            health={health}
+            view="sleep"
+            measure={route.measure}
+            range={range}
+            unit={unit}
+            hevyIsSample={data.source === "sample"}
+            onShowAll={() => setRangeId("all")}
+          />
+        ) : route.view === "sleep" ? (
+          <Sleep training={training} health={health} range={range} unit={unit} hevyIsSample={data.source === "sample"} />
         ) : (
           <Balance training={training} range={range} />
         )}

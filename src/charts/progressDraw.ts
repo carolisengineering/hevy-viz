@@ -68,22 +68,36 @@ export function createFrame(
     .domain([parseDay(from), parseDay(to)])
     .range([margin.left, width - margin.right]);
 
-  // Lines don't need a zero baseline; fit the data so progress is visible.
-  const lo = d3.min(points, (d) => d.value)!;
-  const hi = d3.max(points, (d) => d.value)!;
-  const pad = (hi - lo) * 0.12 || hi * 0.05 || 1;
   const y = d3
     .scaleLinear()
-    .domain([Math.max(0, lo - pad), hi + pad])
+    .domain(fitDomain(points.map((d) => d.value)))
     .range([height - margin.bottom, margin.top]);
   return { svg, width, height, margin, x, y };
 }
 
-/** Y ticks at round values in display units, returned in stored units. */
-function yTicks(f: Frame, format: ChartFormat): number[] {
-  const [lo, hi] = f.y.domain();
-  return d3.ticks(lo * format.scale, hi * format.scale, Y_TICKS).map((t) => t / format.scale);
+/**
+ * The y domain: lines don't need a zero baseline, so fit the data with some room so progress is
+ * visible. A measure that is never negative stops at zero; one that can be (a temperature change) doesn't.
+ */
+export function fitDomain(values: readonly number[]): [number, number] {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.05 || 1;
+  return [lo >= 0 ? Math.max(0, lo - pad) : lo - pad, hi + pad];
 }
+
+/**
+ * Y ticks at round values in display units, returned in stored units. On a range narrow next to the
+ * format's precision, fewer ticks, so no two read the same.
+ */
+export function axisTicks([lo, hi]: readonly [number, number], format: ChartFormat): number[] {
+  for (let count = Y_TICKS; ; count--) {
+    const ticks = d3.ticks(lo * format.scale, hi * format.scale, count).map((t) => t / format.scale);
+    if (count <= 1 || new Set(ticks.map(format.value)).size === ticks.length) return ticks;
+  }
+}
+
+const yTicks = (f: Frame, format: ChartFormat): number[] => axisTicks(f.y.domain() as [number, number], format);
 
 /** Faint horizontal rules at the y ticks. */
 export function drawGrid(f: Frame, format: ChartFormat): void {

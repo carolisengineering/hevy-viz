@@ -223,3 +223,15 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* The Sleep tab's values are longer ("14.6 breaths/min"), so its value column is wider beside the chart. */
+@media (min-width: 700px) {
+  .sleep-view .activity-row,
+  .sleep-view .activity-axis {
+    grid-template-columns: 190px minmax(0, 1fr) 190px;
+  }
+}
+/* The Sleep tab's closing line: what wrist temperature is compared with. */
+.sleep-note {
+  margin-top: 14px;
+}

@@ -1,6 +1,6 @@
 // Display formatting shared by every view, the chart and its table.
 import { parseDay } from "./core/dates";
-import { MEASURES, STEP_BAND_FLOORS, type ActivityMeasureId, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
+import { MEASURES, STEP_BAND_FLOORS, type HealthMeasureId, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
 import type { HealthDay, HealthWorkout } from "./core/types";
 import { METRIC_LABEL, type MetricId, type ProgressPoint } from "./core/progress";
 
@@ -167,8 +167,23 @@ const distanceText = (km: number, unit: Unit): string => (unit === "lb" ? km / K
 /** A body weight in kg as the header's unit shows it, to 0.1. */
 const bodyWeightText = (kg: number, unit: Unit): string => (unit === "lb" ? kg / KG_PER_LB : kg).toFixed(1);
 
-/** "8,412", "3.6 mi" or "5.9 km" (lb means miles), "41 min", "512 kcal", "7h05", "2.5 a week", "152.4 lb", "58 bpm": a figure for an Activity measure. */
-export function formatHealth(measure: ActivityMeasureId, value: number, unit: Unit): string {
+/** What a wrist temperature change is measured from. */
+export const TEMPERATURE_COMPARED = "compared with your usual over all nights, not Apple's baseline";
+
+/** A change in wrist temperature, signed, to 0.1: °F for lb and °C for kg. The number without its unit. */
+const tempChangeText = (celsius: number, unit: Unit): string => {
+  const text = Math.abs(unit === "lb" ? celsius * 1.8 : celsius).toFixed(1);
+  if (Number(text) === 0) return "0.0";
+  return `${celsius > 0 ? "+" : "−"}${text}`;
+};
+
+/** "+0.4 °F", "−0.2 °C" or "0.0 °F": a change in wrist temperature from the usual, in the header's unit's system. */
+export function formatTempChange(celsius: number, unit: Unit): string {
+  return `${tempChangeText(celsius, unit)} ${unit === "lb" ? "°F" : "°C"}`;
+}
+
+/** "8,412", "3.6 mi" or "5.9 km" (lb means miles), "41 min", "512 kcal", "7h05", "2.5 a week", "152.4 lb", "58 bpm", "14.6 breaths/min", "+0.4 °F": a figure for an Activity or Sleep measure. */
+export function formatHealth(measure: HealthMeasureId, value: number, unit: Unit): string {
   switch (measure) {
     case "training":
       return `${value.toFixed(1)} a week`;
@@ -181,10 +196,19 @@ export function formatHealth(measure: ActivityMeasureId, value: number, unit: Un
     case "distance":
       return `${distanceText(value, unit)} ${unit === "lb" ? "mi" : "km"}`;
     case "exercise":
+    case "deep":
+    case "rem":
+    case "core":
+    case "awake":
       return `${Math.round(value)} min`;
+    case "respiratory":
+      return `${value.toFixed(1)} breaths/min`;
+    case "temperature":
+      return formatTempChange(value, unit);
     case "calories":
       return `${formatCount(Math.round(value))} kcal`;
-    case "sleep": {
+    case "sleep":
+    case "asleep": {
       const total = Math.round(value);
       return `${Math.floor(total / 60)}h${String(total % 60).padStart(2, "0")}`;
     }
@@ -250,7 +274,7 @@ export function formatYearLabel(y: { year: string; partialFrom?: string; partial
  * the header unit's display value with the unit apart, and `scale` puts axis ticks on round display
  * values (miles, hours). No set text: a point is a month's average.
  */
-export function healthFormat(measure: ActivityMeasureId, unit: Unit): ChartFormat {
+export function healthFormat(measure: HealthMeasureId, unit: Unit): ChartFormat {
   const base = { set: () => "", measure: "", scale: 1 };
   switch (measure) {
     case "training":
@@ -262,10 +286,19 @@ export function healthFormat(measure: ActivityMeasureId, unit: Unit): ChartForma
     case "distance":
       return { ...base, value: (v) => distanceText(v, unit), unit: unit === "lb" ? "mi" : "km", scale: unit === "lb" ? 1 / KM_PER_MILE : 1 };
     case "exercise":
+    case "deep":
+    case "rem":
+    case "core":
+    case "awake":
       return { ...base, value: (v) => String(Math.round(v)), unit: "min" };
+    case "respiratory":
+      return { ...base, value: (v) => v.toFixed(1), unit: "breaths/min" };
+    case "temperature":
+      return { ...base, value: (v) => tempChangeText(v, unit), unit: unit === "lb" ? "°F" : "°C", scale: unit === "lb" ? 1.8 : 1 };
     case "calories":
       return { ...base, value: (v) => formatCount(Math.round(v)), unit: "kcal" };
     case "sleep":
+    case "asleep":
       return { ...base, value: (v) => formatHealth("sleep", v, unit), unit: "", scale: 1 / 60 };
     case "steps":
       return { ...base, value: (v) => formatCount(Math.round(v)), unit: "" };

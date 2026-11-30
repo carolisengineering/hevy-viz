@@ -3,10 +3,15 @@ import type { HealthDay } from "../../src/core/types.ts";
 /** The kind of the person's own device a record came from; its name is never kept. */
 export type DeviceKind = "Apple Watch" | "iPhone";
 
+/** A sleep record's value. Asleep means core, deep, REM or unspecified; "other" is in bed. */
+export type SleepStage = "core" | "deep" | "rem" | "unspecified" | "awake" | "other";
+
 /** One parsed record or summary; times are wall time "YYYY-MM-DD HH:MM:SS" (offset dropped). */
 export type HealthRecord =
   | { kind: "quantity"; type: "steps" | "distance"; source: string; watch: boolean; device?: DeviceKind; start: string; end: string; value: number; unit: string }
-  | { kind: "sleep"; source: string; start: string; end: string; asleep: boolean }
+  | { kind: "sleep"; source: string; start: string; end: string; stage: SleepStage }
+  | { kind: "respiratory"; start: string; value: number } // breaths per minute
+  | { kind: "wristTemp"; end: string; celsius: number }
   | { kind: "summary"; date: string; activeEnergy: number; activeEnergyUnit: string; exerciseMin: number }
   | { kind: "weight"; source: string; start: string; value: number; unit: "lb" | "kg" }
   | { kind: "restingHr"; start: string; value: number };
@@ -108,6 +113,53 @@ export function pickWeight(readings: readonly { source: string; start: string; k
   return best.kg;
 }
 
+/** One source's time in each stage on one day, in ms. */
+export interface StageTotals {
+  core: number;
+  deep: number;
+  rem: number;
+  awake: number;
+}
+
+type Stage = keyof StageTotals;
+const STAGES: readonly Stage[] = ["core", "deep", "rem", "awake"];
+const asleepTotal = (t: StageTotals) => t.core + t.deep + t.rem;
+
+/** A night's stages come from one source, never a sum: the one with the most staged time. Sources with no core, deep or REM (an app writing only Awake) don't count. Null when none qualifies. */
+export function pickStages(bySource: ReadonlyMap<string, StageTotals>): StageTotals | null {
+  let best: { source: string; totals: StageTotals } | null = null;
+  for (const [source, totals] of bySource) {
+    if (asleepTotal(totals) <= 0) continue;
+    const size = asleepTotal(totals) + totals.awake;
+    const bestSize = best ? asleepTotal(best.totals) + best.totals.awake : -1;
+    if (!best || size > bestSize || (size === bestSize && source < best.source)) best = { source, totals };
+  }
+  return best?.totals ?? null;
+}
+
+/** Mean of the readings that fall inside sleep (edges included), by the day each sleep interval files under. `asleep` is sorted and disjoint, as `unionIntervals` returns. */
+export function inSleepAverages(asleep: readonly Interval[], readings: readonly { ms: number; value: number }[]): Map<string, number> {
+  const sums = new Map<string, { total: number; count: number }>();
+  for (const { ms, value } of readings) {
+    // Last interval starting at or before the reading.
+    let lo = 0;
+    let hi = asleep.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (asleep[mid]![0] <= ms) lo = mid + 1;
+      else hi = mid;
+    }
+    const interval = asleep[lo - 1];
+    if (!interval || ms > interval[1]) continue;
+    const day = nightDay(interval[1]);
+    const sum = sums.get(day) ?? { total: 0, count: 0 };
+    sum.total += value;
+    sum.count += 1;
+    sums.set(day, sum);
+  }
+  return new Map([...sums].map(([day, { total, count }]) => [day, total / count]));
+}
+
 type QuantityType = "steps" | "distance";
 
 /** Workout types whose steps are estimated. Steps during yoga or a swim mean little. */
@@ -180,6 +232,10 @@ export class HealthAggregator {
   private readonly watchDays = new Set<string>();
   private readonly summaries = new Map<string, { kcal: number; exerciseMin: number }>();
   private readonly asleep: Interval[] = [];
+  /** Source → stage → intervals. */
+  private readonly stages = new Map<string, Record<Stage, Interval[]>>();
+  private readonly breaths: { ms: number; value: number }[] = [];
+  private readonly wristTemps = new Map<string, number[]>();
   private readonly weights = new Map<string, { source: string; start: string; kg: number }[]>();
   private readonly restingHrs = new Map<string, number[]>();
   /** Step records kept whole, for workout step estimates. */
@@ -201,11 +257,22 @@ export class HealthAggregator {
       if (record.type === "steps" && record.device) this.devices.set(record.source, record.device);
       if (record.watch) this.watchDays.add(isoDate(startMs));
     } else if (record.kind === "sleep") {
-      if (record.asleep) {
-        const start = wallMs(record.start);
-        const end = wallMs(record.end);
-        if (end > start) this.asleep.push([start, end]); // an empty or backwards interval is bad data
+      const start = wallMs(record.start);
+      const end = wallMs(record.end);
+      if (end <= start || record.stage === "other") return; // an empty or backwards interval is bad data
+      if (record.stage !== "awake") this.asleep.push([start, end]);
+      if (record.stage !== "unspecified") {
+        let bySource = this.stages.get(record.source);
+        if (!bySource) this.stages.set(record.source, (bySource = { core: [], deep: [], rem: [], awake: [] }));
+        bySource[record.stage].push([start, end]);
       }
+    } else if (record.kind === "respiratory") {
+      this.breaths.push({ ms: wallMs(record.start), value: record.value });
+    } else if (record.kind === "wristTemp") {
+      const day = nightDay(wallMs(record.end));
+      let values = this.wristTemps.get(day);
+      if (!values) this.wristTemps.set(day, (values = []));
+      values.push(record.celsius);
     } else if (record.kind === "weight") {
       const day = record.start.slice(0, 10);
       let readings = this.weights.get(day);
@@ -241,12 +308,39 @@ export class HealthAggregator {
       r.exercise_min = Math.round(ring.exerciseMin);
     }
 
+    const asleep = unionIntervals(this.asleep);
     const sleepMs = new Map<string, number>();
-    for (const [start, end] of unionIntervals(this.asleep)) {
+    for (const [start, end] of asleep) {
       const day = nightDay(end);
       sleepMs.set(day, (sleepMs.get(day) ?? 0) + (end - start));
     }
     for (const [day, ms] of sleepMs) row(day).sleep_min = Math.round(ms / MINUTE_MS);
+
+    const stagesByDay = new Map<string, Map<string, StageTotals>>();
+    for (const [source, byStage] of this.stages) {
+      for (const stage of STAGES) {
+        for (const [start, end] of unionIntervals(byStage[stage])) {
+          const day = nightDay(end);
+          let bySource = stagesByDay.get(day);
+          if (!bySource) stagesByDay.set(day, (bySource = new Map()));
+          let totals = bySource.get(source);
+          if (!totals) bySource.set(source, (totals = { core: 0, deep: 0, rem: 0, awake: 0 }));
+          totals[stage] += end - start;
+        }
+      }
+    }
+    for (const [day, bySource] of stagesByDay) {
+      const picked = pickStages(bySource);
+      if (!picked) continue;
+      const r = row(day);
+      r.core_min = Math.round(picked.core / MINUTE_MS);
+      r.deep_min = Math.round(picked.deep / MINUTE_MS);
+      r.rem_min = Math.round(picked.rem / MINUTE_MS);
+      r.awake_min = Math.round(picked.awake / MINUTE_MS);
+    }
+
+    for (const [day, mean] of inSleepAverages(asleep, this.breaths)) row(day).resp_rate = Math.round(mean * 10) / 10;
+    for (const [day, values] of this.wristTemps) row(day).wrist_temp_c = Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100;
 
     for (const [day, readings] of this.weights) row(day).weight_kg = Math.round(pickWeight(readings) * 100) / 100;
     for (const [day, values] of this.restingHrs) row(day).resting_hr = Math.round(values.reduce((a, b) => a + b, 0) / values.length);

@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { HealthDataset } from "../../src/core/types.ts";
-import { HealthAggregator, type HealthRecord } from "./aggregate.ts";
+import { HealthAggregator, type HealthRecord, type SleepStage } from "./aggregate.ts";
 import { WorkoutReader } from "./workouts.ts";
 import { DATE_TIME, attributes } from "./xml.ts";
 
@@ -17,10 +17,12 @@ const PREFIXES = {
   sleep: '<Record type="HKCategoryTypeIdentifierSleepAnalysis"',
   weight: '<Record type="HKQuantityTypeIdentifierBodyMass"',
   restingHr: '<Record type="HKQuantityTypeIdentifierRestingHeartRate"',
+  respiratory: '<Record type="HKQuantityTypeIdentifierRespiratoryRate"',
+  wristTemp: '<Record type="HKQuantityTypeIdentifierAppleSleepingWristTemperature"',
   summary: "<ActivitySummary ",
   exportDate: "<ExportDate ",
 } as const;
-const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", weight: "BodyMass", restingHr: "RestingHeartRate", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
+const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", weight: "BodyMass", restingHr: "RestingHeartRate", respiratory: "RespiratoryRate", wristTemp: "AppleSleepingWristTemperature", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const fail = (record: keyof typeof NAMES, problem: string): never => {
@@ -34,6 +36,15 @@ const num = (record: keyof typeof NAMES, name: string, value: string | undefined
   const n = value === undefined || value.trim() === "" ? NaN : Number(value);
   return Number.isFinite(n) ? n : fail(record, `${name} is missing or not a number`);
 };
+
+const SLEEP_VALUE = "HKCategoryValueSleepAnalysis";
+const NAMED_STAGES: ReadonlyMap<string, SleepStage> = new Map([["AsleepCore", "core"], ["AsleepDeep", "deep"], ["AsleepREM", "rem"], ["Awake", "awake"]]);
+
+/** Any other Asleep value (Asleep, AsleepUnspecified, a future one) is unspecified; anything else (InBed) is other. */
+function sleepStage(value: string): SleepStage {
+  const name = value.startsWith(SLEEP_VALUE) ? value.slice(SLEEP_VALUE.length) : "";
+  return NAMED_STAGES.get(name) ?? (name.startsWith("Asleep") ? "unspecified" : "other");
+}
 
 /** The record a line of export.xml holds, or null for any other line. Parses only the wanted tags. Throws on a wanted line it can't read. */
 export function parseLine(line: string): ParsedLine | null {
@@ -63,7 +74,7 @@ export function parseLine(line: string): ParsedLine | null {
       source: a.sourceName ?? "",
       start: wall("sleep", a.startDate),
       end: wall("sleep", a.endDate),
-      asleep: (a.value ?? "").startsWith("HKCategoryValueSleepAnalysisAsleep"),
+      stage: sleepStage(a.value ?? ""),
     };
   }
   if (text.startsWith(PREFIXES.weight)) {
@@ -76,6 +87,18 @@ export function parseLine(line: string): ParsedLine | null {
     const a = attributes(text);
     if (a.unit !== "count/min") fail("restingHr", "unit is not count/min");
     return { kind: "restingHr", start: wall("restingHr", a.startDate), value: num("restingHr", "value", a.value) };
+  }
+  if (text.startsWith(PREFIXES.respiratory)) {
+    const a = attributes(text);
+    if (a.unit !== "count/min") fail("respiratory", "unit is not count/min");
+    return { kind: "respiratory", start: wall("respiratory", a.startDate), value: num("respiratory", "value", a.value) };
+  }
+  if (text.startsWith(PREFIXES.wristTemp)) {
+    const a = attributes(text);
+    // The phone's region decides the unit Apple writes.
+    if (a.unit !== "degC" && a.unit !== "degF") fail("wristTemp", "unit is not degC or degF");
+    const value = num("wristTemp", "value", a.value);
+    return { kind: "wristTemp", end: wall("wristTemp", a.endDate), celsius: a.unit === "degF" ? (value - 32) / 1.8 : value };
   }
   for (const type of ["steps", "distance"] as const) {
     if (!text.startsWith(PREFIXES[type])) continue;

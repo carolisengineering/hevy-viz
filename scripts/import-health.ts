@@ -14,7 +14,8 @@ const OUT_FILE = healthOutFile(process.env);
 const PROGRESS_EVERY = 1_000_000;
 const count = (n: number) => n.toLocaleString("en-US");
 
-const MEASURES: [label: string, key: keyof Omit<HealthDay, "date">][] = [
+/** A third element marks a sleep measure, whose line also counts its nights. */
+const MEASURES: [label: string, key: keyof Omit<HealthDay, "date">, nights?: true][] = [
   ["Steps", "steps"],
   ["Distance", "distance_km"],
   ["Active calories", "active_kcal"],
@@ -22,6 +23,12 @@ const MEASURES: [label: string, key: keyof Omit<HealthDay, "date">][] = [
   ["Sleep", "sleep_min"],
   ["Body weight", "weight_kg"],
   ["Resting heart rate", "resting_hr"],
+  ["Deep sleep", "deep_min", true],
+  ["REM sleep", "rem_min", true],
+  ["Core sleep", "core_min", true],
+  ["Awake", "awake_min", true],
+  ["Respiratory rate", "resp_rate", true],
+  ["Wrist temperature", "wrist_temp_c", true],
 ];
 
 const zipPath = process.argv[2];
@@ -42,9 +49,10 @@ try {
   await mkdir(dirname(OUT_FILE), { recursive: true });
   await writeJsonAtomically(OUT_FILE, dataset);
   console.log(`Imported ${count(dataset.days.length)} days → ${OUT_FILE === HEALTH_DATA_FILE ? DATA_FILE : OUT_FILE}`);
-  for (const [label, key] of MEASURES) {
+  for (const [label, key, nights] of MEASURES) {
     const dates = dataset.days.filter((d) => d[key] !== undefined).map((d) => d.date);
-    console.log(`${label}: ${dates.length > 0 ? `${dates[0]} to ${dates[dates.length - 1]}` : "none"}`);
+    const n = nights ? `, ${count(dates.length)} ${dates.length === 1 ? "night" : "nights"}` : "";
+    console.log(`${label}: ${dates.length > 0 ? `${dates[0]} to ${dates[dates.length - 1]}${n}` : "none"}`);
   }
   // App names, most workouts first: a device name here (which can hold a person's name) would show at once.
   const apps = new Map<string, number>();

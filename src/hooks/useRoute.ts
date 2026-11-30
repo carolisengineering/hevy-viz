@@ -1,14 +1,15 @@
-// Hash routing for the views: #/, #/exercises, #/exercises/<id>, #/balance, #/calendar, #/calendar/<day>, #/activity, #/activity/<measure>.
+// Hash routing for the views: #/, #/exercises, #/exercises/<id>, #/balance, #/calendar, #/calendar/<day>, #/activity, #/activity/<measure>, #/sleep, #/sleep/<measure>.
 import { useCallback, useSyncExternalStore } from "react";
 import { addDays, parseDay } from "../core/dates";
-import { ACTIVITY_MEASURES, type ActivityMeasureId } from "../core/health";
+import { ACTIVITY_MEASURES, SLEEP_MEASURES, type ActivityMeasureId, type SleepMeasureId } from "../core/health";
 
 export type Route =
   | { view: "overview" }
   | { view: "exercises"; exerciseId?: string }
   | { view: "balance" }
   | { view: "calendar"; day?: string }
-  | { view: "activity"; measure?: ActivityMeasureId };
+  | { view: "activity"; measure?: ActivityMeasureId }
+  | { view: "sleep"; measure?: SleepMeasureId };
 
 /** A "YYYY-MM-DD" day that exists on the calendar (so not Feb 30). */
 const isDay = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseDay(s).getTime()) && addDays(s, 0) === s;
@@ -30,6 +31,10 @@ export function parseRoute(hash: string): Route {
     const measure = ACTIVITY_MEASURES.find((m) => m.id === id)?.id;
     return measure ? { view: "activity", measure } : { view: "activity" };
   }
+  if (view === "sleep") {
+    const measure = SLEEP_MEASURES.find((m) => m.id === id)?.id;
+    return measure ? { view: "sleep", measure } : { view: "sleep" };
+  }
   if (view === "exercises") return id ? { view: "exercises", exerciseId: decode(id) } : { view: "exercises" };
   return { view: "overview" };
 }
@@ -44,6 +49,8 @@ export function routeHref(route: Route): string {
       return route.day == null ? "#/calendar" : `#/calendar/${route.day}`;
     case "activity":
       return route.measure == null ? "#/activity" : `#/activity/${route.measure}`;
+    case "sleep":
+      return route.measure == null ? "#/sleep" : `#/sleep/${route.measure}`;
     case "exercises":
       return route.exerciseId == null ? "#/exercises" : `#/exercises/${encodeURIComponent(route.exerciseId)}`;
   }

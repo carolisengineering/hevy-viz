@@ -187,12 +187,21 @@
   }
 }
 
-/* Small phones (under 390px): five tabs still fit on one line. */
-@media (max-width: 389px) {
+/* Phones under 450px: six tabs still fit on one line. */
+@media (max-width: 449px) {
   .tabs {
     gap: 8px;
   }
   .tabs a {
     font-size: 17px;
+  }
+}
+/* Small phones (under 390px): a little smaller again. */
+@media (max-width: 389px) {
+  .tabs {
+    gap: 5px;
+  }
+  .tabs a {
+    font-size: 16px;
   }
 }

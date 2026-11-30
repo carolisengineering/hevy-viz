@@ -13,6 +13,7 @@ const TABS: readonly { view: Route["view"]; label: string }[] = [
   { view: "balance", label: "Balance" },
   { view: "calendar", label: "Calendar" },
   { view: "activity", label: "Activity" },
+  { view: "sleep", label: "Sleep" },
 ];
 
 const RANGE_OPTIONS = RANGES.map((r) => ({ id: r.id, label: r.label }));

@@ -56,6 +56,12 @@ export interface HealthDay {
   sleep_min?: number; // whole
   weight_kg?: number; // two decimals; one weight a day, from the most trusted source
   resting_hr?: number; // whole beats per minute
+  deep_min?: number; // whole; stages come from one source per night
+  rem_min?: number; // whole
+  core_min?: number; // whole
+  awake_min?: number; // whole
+  resp_rate?: number; // one decimal, breaths per minute while asleep
+  wrist_temp_c?: number; // two decimals, °C, the night's sleeping wrist temperature
 }
 
 /** The file written by scripts/health/ and read by the Activity tab. */

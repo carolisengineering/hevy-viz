@@ -21,8 +21,9 @@ Interactive charts of your full [Hevy](https://www.hevyapp.com/) workout history
 - **Balance:** working sets per week for every muscle group and muscle, with under-trained groups flagged, and each group week by week.
 - **Calendar:** every month in the range as a calendar, newest first, with a dot for each training day. Pick a day to see its workouts: start time, length, and each exercise's top set. With Apple Health data, days are shaded by steps in six bands, with a legend, and a picked day also shows its steps, distance, exercise, calories and sleep. A dash marks a day with another workout from Health (a walk, yoga, a swim); the day lists it with its time, length, distance, estimated steps, calories and app, and a lifting session shows the calories the Watch recorded during it.
 - **Activity:** your training days per week from Hevy, then steps, distance, active calories, exercise minutes, time asleep, body weight and resting heart rate from an Apple Health export, month by month on one timeline. Each measure has a page with a chart, yearly marks and a table; the body weight table also shows each year's change. At the top, a "Last 4 weeks" card compares the four weeks before your export with the 12 months before them, for training days and each measure. Needs one import (see [Apple Health](#apple-health)).
+- **Sleep:** time asleep, deep, REM and core sleep, time awake, resting heart rate, respiratory rate and wrist temperature from the same Apple Health import, month by month on one timeline, each with its own page. Wrist temperature shows the change from your usual: each night against the median of all nights in the export, not Apple's own baseline.
 - Date ranges (90 days / 1 year / all time) that apply to every view.
-- lb by default, or kg; remembered per browser. Distance and body weight on the Activity tab follow it (lb shows miles and pounds, kg shows kilometers and kilograms).
+- lb by default, or kg; remembered per browser. Distance and body weight on the Activity tab, and wrist temperature on the Sleep tab, follow it (lb shows miles, pounds and °F; kg shows kilometers, kilograms and °C).
 - A crosshair tooltip with keyboard support (focus the chart, then use ←/→), plus a table view of every chart.
 - Light and dark mode: follow the system, or pick one in the header (remembered per browser).
 - A layout that works on phones.
@@ -66,7 +67,7 @@ The first sync downloads everything. Later syncs fetch only what changed since t
 
 #### Apple Health
 
-The Activity tab reads a file you make from an Apple Health export. It is optional, and the other tabs work without it.
+The Activity and Sleep tabs read a file you make from an Apple Health export. It is optional, and the other tabs work without it.
 
 1. On your iPhone, open Health, tap your picture, then **Export All Health Data**. It takes a few minutes.
 2. AirDrop the zip to your Mac, or save it to Downloads.
@@ -81,15 +82,17 @@ The export is a snapshot, so the data is current to the day you exported. To upd
 
 What it does with the export:
 
-- It streams `export.xml` straight out of the zip, without unpacking it. It reads only steps, walking and running distance, sleep, body weight, resting heart rate, the daily activity summaries and workouts. Every other type in the export is skipped and nothing else is kept. Your medical records (`export_cda.xml` and the clinical files) are never opened.
+- It streams `export.xml` straight out of the zip, without unpacking it. It reads only steps, walking and running distance, sleep, body weight, resting heart rate, respiratory rate, wrist temperature, the daily activity summaries and workouts. Every other type in the export is skipped and nothing else is kept. Your medical records (`export_cda.xml` and the clinical files) are never opened.
 - iPhone and Watch both count steps, distance and sleep. It keeps the larger of the two for each hour of steps and distance, and counts overlapping sleep once, so nothing is counted twice.
 - Sleep means time asleep. Time in bed and awake time don't count. A night counts toward the day you wake up.
+- Sleep stages (deep, REM, core and awake) come from one app per night, the one that recorded the most time in stages, so two apps' stages are never added together. A night with no stages, such as one before stages existed, has none rather than zeros.
+- Respiratory rate averages the readings taken while you were asleep. Wrist temperature averages the night's readings.
 - Active calories and exercise minutes come from the Watch, so they start the first day you wore one. Days without the Watch are left out rather than shown as zero.
 - Several apps can write your weight. Each day keeps one weight, never an average of copies: from the VeSync scale app first, then MacroFactor, then Lose It!, then Hevy, then any other app, and that app's first reading of the day. The order is `WEIGHT_SOURCE_ORDER` in `scripts/health/aggregate.ts`. Resting heart rate comes from the Watch; a day with two readings keeps their average.
 - Workouts keep their type, times, length, calories, distance and the app that recorded them, never the Watch's device name. Hevy's own copies are skipped; the app matches the Watch's recordings of a Hevy session to that session when it loads. Walks, runs and hikes get estimated steps.
 - It prints progress and a summary of the days and date ranges it wrote, never your figures.
 
-The demo shows made-up health data only when the Hevy data is the sample too. With your own Hevy data and no import, the Activity tab explains how to import.
+The demo shows made-up health data only when the Hevy data is the sample too. With your own Hevy data and no import, the Activity and Sleep tabs explain how to import.
 
 The MCP server doesn't read health data.
 
@@ -168,7 +171,7 @@ src/core/                   Pure logic, no DOM or fetch; unit tested
   training.ts               The training model, main lifts, the log, and the Exercises list's search
   health.ts                 The five Apple Health measures: monthly and yearly averages, the Watch start
 src/hooks/                  Load the dataset and the health data (useHealth); build the training model once; routing; remembered settings
-src/views/                  Overview (tracklist, consistency, balance, log), Exercises, an exercise page, Balance, Calendar, Activity and a page per measure
+src/views/                  Overview (tracklist, consistency, balance, log), Exercises, an exercise page, Balance, Calendar, Activity, Sleep and a page per measure
 src/components/             Header, segmented controls, drawn SVG marks (ink.tsx), bars, tables, empty state, Activity rows and axis
 src/charts/                 D3 progress chart (progressDraw.ts) and Activity chart (activityDraw.ts), each a React wrapper plus draw steps
 src/styles/                 Palette tokens (light and dark) and the notebook base styles
@@ -192,13 +195,13 @@ mcp/server.ts               MCP server: stdio, tool registration, `sync_now`, lo
 1. `useDataset` loads `data/hevy.json`, or the sample if you haven't synced, and drops any workout whose start time can't be read.
 2. `useHealth` loads `data/health.json` (or the health sample, only when the Hevy data is the sample too) on its own, so a missing health file never affects the other tabs.
 3. `useTraining` builds the training model (`src/core/training.ts`) once per dataset: the progress index for every exercise and the per-day training load.
-4. `App.tsx` reads the route from the URL hash (`#/`, `#/exercises`, `#/exercises/<id>`, `#/balance`, `#/calendar`, `#/calendar/<day>`, `#/activity`, `#/activity/<measure>`) and hands the training model, range and unit to that view (Activity and Calendar also get the health data). Changing the range, unit or view only filters and formats.
+4. `App.tsx` reads the route from the URL hash (`#/`, `#/exercises`, `#/exercises/<id>`, `#/balance`, `#/calendar`, `#/calendar/<day>`, `#/activity`, `#/activity/<measure>`, `#/sleep`, `#/sleep/<measure>`) and hands the training model, range and unit to that view (Activity, Sleep and Calendar also get the health data). Changing the range, unit or view only filters and formats.
 
 **Rules the code follows**
 
 - `src/core` has no browser or Node dependencies, so the dashboard and the MCP server share it.
 - A day is a `YYYY-MM-DD` string in the viewer's time zone. Core functions take the time zone as a parameter instead of assuming one.
-- Date ranges end today. The sample is a fixed snapshot, so its ranges end on its last workout day. The Activity tab's ranges end on the Apple Health export date when that is earlier (or always, for an imported export beside the Hevy sample).
+- Date ranges end today. The sample is a fixed snapshot, so its ranges end on its last workout day. The Activity and Sleep tabs' ranges end on the Apple Health export date when that is earlier (or always, for an imported export beside the Hevy sample).
 - Personal data stays on your machine: `data/` is git-ignored, only the dev server serves it, and `npm run build` fails if `hevy.json` or `health.json` turns up in `public/`.
 
 ## Scripts
@@ -225,6 +228,7 @@ The browser tests need Playwright's Chromium once: `npx playwright install --onl
 - [x] Recent stretch report card
 - [x] All activity on the calendar
 - [x] Body weight, resting heart rate and training days on the Activity tab
+- [x] Sleep tab: sleep stages, respiratory rate and wrist temperature over the years
 - [ ] Sleep and activity against lifting
 - [x] Incremental sync via `/v1/workouts/events`
 - [x] MCP server reusing `src/core`

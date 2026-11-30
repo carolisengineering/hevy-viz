@@ -31,6 +31,13 @@ describe("parseRoute", () => {
     expect(parseRoute("#/activity/bogus")).toEqual({ view: "activity" });
   });
 
+  it("reads the Sleep tab and its measure pages", () => {
+    expect(parseRoute("#/sleep")).toEqual({ view: "sleep" });
+    expect(parseRoute("#/sleep/deep")).toEqual({ view: "sleep", measure: "deep" });
+    expect(parseRoute("#/sleep/bogus")).toEqual({ view: "sleep" });
+    expect(parseRoute("#/sleep/training")).toEqual({ view: "sleep" });
+  });
+
   it("falls back to the overview for an empty or unknown hash", () => {
     expect(parseRoute("")).toEqual({ view: "overview" });
     expect(parseRoute("#/nonsense")).toEqual({ view: "overview" });
@@ -51,6 +58,8 @@ describe("routeHref", () => {
     [{ view: "calendar", day: "2026-11-13" }, "#/calendar/2026-11-13"],
     [{ view: "activity" }, "#/activity"],
     [{ view: "activity", measure: "sleep" }, "#/activity/sleep"],
+    [{ view: "sleep" }, "#/sleep"],
+    [{ view: "sleep", measure: "respiratory" }, "#/sleep/respiratory"],
   ];
 
   it.each(routes)("writes %j as %s and reads it back", (route, href) => {

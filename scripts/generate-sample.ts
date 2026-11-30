@@ -156,6 +156,24 @@ days.forEach((day, i) => {
   if (day.date >= WATCH_START) day.resting_hr = Math.round(bodyBetween(56, 62));
 });
 
+// Sleep stages, respiratory rate and wrist temperature, from their own seeded generator so the figures above never change.
+// Respiratory rate starts with the Watch, stages with a later watchOS, and wrist temperature with a newer Watch.
+const STAGES_START = "2025-10-06";
+const WRIST_TEMP_START = "2026-03-02";
+const sleepRand = makeRng(17);
+const sleepBetween = (lo: number, hi: number) => lo + sleepRand() * (hi - lo);
+for (const day of days) {
+  if (day.sleep_min === undefined) continue;
+  if (day.date >= WATCH_START && sleepRand() < 11 / 12) day.resp_rate = Math.round(sleepBetween(13.4, 16.2) * 10) / 10;
+  if (day.date >= STAGES_START && sleepRand() < 14 / 15) {
+    day.deep_min = Math.round(day.sleep_min * sleepBetween(0.1, 0.16));
+    day.rem_min = Math.round(day.sleep_min * sleepBetween(0.18, 0.25));
+    day.core_min = Math.round(day.sleep_min - day.deep_min - day.rem_min - sleepBetween(0, 15));
+    day.awake_min = Math.round(sleepBetween(5, 35));
+  }
+  if (day.date >= WRIST_TEMP_START && sleepRand() < 9 / 10) day.wrist_temp_c = Math.round(sleepBetween(35.0, 35.6) * 100) / 100;
+}
+
 // Health workouts, from a third seeded generator so the days above never change.
 // Own workouts run 14:00–16:30 UTC; sample sessions start at 17:00 UTC, so they never overlap.
 const workoutRand = makeRng(11);
