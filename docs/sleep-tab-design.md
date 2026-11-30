@@ -1,6 +1,6 @@
 # Sleep tab, part 1: sleep measures over the years: design
 
-**Status:** proposed 2026-11-28. Approved 2026-11-28.
+**Status:** implemented in PR #28, merged 2026-11-30. Proposed and approved 2026-11-28.
 **Scope:** one PR, the first of two. This is project 4 of the Apple Health projects, "Sleep and activity against lifting" (`docs/activity-history-design.md`), as reshaped by the owner on 2026-11-28. Part 2 (below) gets its own design after this part's checkpoint.
 Choices are the author's unless marked as the owner's.
 
