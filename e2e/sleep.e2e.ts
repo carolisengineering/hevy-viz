@@ -77,3 +77,76 @@ test("explains how to import when there is no health data", async ({ page }) => 
   await expect(page.getByText("npm run health")).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
 });
+
+test.describe("detail pages", () => {
+  const yearRows = (page: import("@playwright/test").Page) => page.locator(".activity-detail .box").last().locator("tbody tr");
+
+  test("opens one page per kind of measure", async ({ page }) => {
+    for (const [id, label] of [
+      ["asleep", "Time asleep"],
+      ["deep", "Deep sleep"],
+      ["heart-rate", "Resting heart rate"],
+      ["respiratory", "Respiratory rate"],
+      ["temperature", "Wrist temperature"],
+    ]) {
+      await page.goto(`/#/sleep/${id}`);
+      await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
+      await expect(page.locator(".chart-box svg").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Year by year" })).toBeVisible();
+      await expect(page.locator("a.back")).toHaveText("Sleep");
+      await expect(page.locator("a.back")).toHaveAttribute("href", "#/sleep");
+    }
+  });
+
+  test("words the pages for nights", async ({ page }) => {
+    await page.goto("/#/sleep/respiratory");
+    await expect(page.getByText("Averages, by month and by year")).toBeVisible();
+    await expect(page.getByText(/^Average over nights with data, by month\./)).toBeVisible();
+  });
+
+  test("labels the sleep tables in nights", async ({ page }) => {
+    await page.goto("/#/sleep/deep");
+    await expect(page.locator("th", { hasText: /^Average$/ })).toBeVisible();
+    await expect(page.locator("th", { hasText: "Nights with data" })).toBeVisible();
+  });
+
+  test("says when sleep stages start", async ({ page }) => {
+    await page.goto("/#/sleep/deep");
+    await expect(page.getByText("Sleep stages start October 2025", { exact: true })).toBeVisible();
+    await page.goto("/#/sleep/temperature");
+    await expect(page.getByText("Wrist temperature starts March 2026", { exact: true })).toBeVisible();
+  });
+
+  test("says what the temperature change is measured from", async ({ page }) => {
+    await page.goto("/#/sleep/temperature");
+    await expect(page.getByText("Compared with your usual over all nights, not Apple's baseline.", { exact: true })).toBeVisible();
+    await page.goto("/#/sleep/respiratory");
+    await expect(page.getByText(/not Apple's baseline/)).toHaveCount(0);
+  });
+
+  test("shows temperature in the unit chosen", async ({ page }) => {
+    await page.goto("/#/sleep/temperature");
+    await expect(yearRows(page).first().locator("td").nth(1)).toHaveText(/°F$/);
+    await page.click('button[role=radio]:has-text("kg")');
+    await expect(yearRows(page).first().locator("td").nth(1)).toHaveText(/°C$/);
+  });
+
+  test("keeps the temperature line inside its chart when it goes below zero", async ({ page }) => {
+    await page.goto("/#/sleep/temperature");
+    const svg = await page.locator(".chart-box svg").first().boundingBox();
+    const lines = page.locator(".chart-box path.series-line");
+    await expect(lines.first()).toBeAttached();
+    for (const box of await lines.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()))) {
+      expect(box.top).toBeGreaterThanOrEqual(svg!.y);
+      expect(box.bottom).toBeLessThanOrEqual(svg!.y + svg!.height);
+    }
+  });
+
+  test("has no dead button on an old export at all time", async ({ page }) => {
+    await serveHealth(page, beforeSleepStages());
+    await page.goto("/#/sleep/deep");
+    await page.click('button[role=radio]:has-text("All time")');
+    await expect(page.getByText("No data in this range.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
+  });
+});

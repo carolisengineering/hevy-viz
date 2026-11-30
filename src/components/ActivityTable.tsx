@@ -1,10 +1,10 @@
-import type { ActivityMeasure, YearAverage } from "../core/health";
+import type { HealthMeasure, YearAverage } from "../core/health";
 import { formatCount, formatHealth, formatWeightChange, formatYearLabel, type Unit } from "../format";
 
 interface Props {
   /** Oldest first; shown newest first. */
   years: readonly YearAverage[];
-  measure: ActivityMeasure;
+  measure: HealthMeasure;
   unit: Unit;
   /** Each year's change, last month minus first; null for a year with one month. Given for body weight only. */
   changes?: ReadonlyMap<string, number | null>;

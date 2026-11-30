@@ -1,10 +1,10 @@
-import type { ActivityMeasure, MonthAverage } from "../core/health";
+import type { HealthMeasure, MonthAverage } from "../core/health";
 import { formatCount, formatHealth, formatMonthShort, type Unit } from "../format";
 
 interface Props {
   /** Oldest first; shown newest first. */
   months: readonly MonthAverage[];
-  measure: ActivityMeasure;
+  measure: HealthMeasure;
   unit: Unit;
 }
 
