@@ -17,10 +17,12 @@ const PREFIXES = {
   sleep: '<Record type="HKCategoryTypeIdentifierSleepAnalysis"',
   weight: '<Record type="HKQuantityTypeIdentifierBodyMass"',
   restingHr: '<Record type="HKQuantityTypeIdentifierRestingHeartRate"',
+  respiratory: '<Record type="HKQuantityTypeIdentifierRespiratoryRate"',
+  wristTemp: '<Record type="HKQuantityTypeIdentifierAppleSleepingWristTemperature"',
   summary: "<ActivitySummary ",
   exportDate: "<ExportDate ",
 } as const;
-const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", weight: "BodyMass", restingHr: "RestingHeartRate", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
+const NAMES = { steps: "StepCount", distance: "DistanceWalkingRunning", sleep: "SleepAnalysis", weight: "BodyMass", restingHr: "RestingHeartRate", respiratory: "RespiratoryRate", wristTemp: "AppleSleepingWristTemperature", summary: "ActivitySummary", exportDate: "ExportDate" } as const;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 const fail = (record: keyof typeof NAMES, problem: string): never => {
@@ -85,6 +87,18 @@ export function parseLine(line: string): ParsedLine | null {
     const a = attributes(text);
     if (a.unit !== "count/min") fail("restingHr", "unit is not count/min");
     return { kind: "restingHr", start: wall("restingHr", a.startDate), value: num("restingHr", "value", a.value) };
+  }
+  if (text.startsWith(PREFIXES.respiratory)) {
+    const a = attributes(text);
+    if (a.unit !== "count/min") fail("respiratory", "unit is not count/min");
+    return { kind: "respiratory", start: wall("respiratory", a.startDate), value: num("respiratory", "value", a.value) };
+  }
+  if (text.startsWith(PREFIXES.wristTemp)) {
+    const a = attributes(text);
+    // The phone's region decides the unit Apple writes.
+    if (a.unit !== "degC" && a.unit !== "degF") fail("wristTemp", "unit is not degC or degF");
+    const value = num("wristTemp", "value", a.value);
+    return { kind: "wristTemp", end: wall("wristTemp", a.endDate), celsius: a.unit === "degF" ? (value - 32) / 1.8 : value };
   }
   for (const type of ["steps", "distance"] as const) {
     if (!text.startsWith(PREFIXES[type])) continue;

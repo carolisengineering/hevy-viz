@@ -63,6 +63,43 @@ describe("npm run health", () => {
     }
   }, 30_000);
 
+  it("prints each sleep measure's dates and nights, never its values or sources", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "import-health-"));
+    try {
+      await mkdir(join(dir, "src/apple_health_export"), { recursive: true });
+      const sleep = (stage: string, start: string, end: string) =>
+        `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Test Watch" startDate="${start} -0600" endDate="${end} -0600" value="HKCategoryValueSleepAnalysis${stage}"/>`;
+      const night = (evening: string, morning: string) => [
+        sleep("AsleepCore", `${evening} 23:00:00`, `${morning} 02:00:00`),
+        sleep("AsleepDeep", `${morning} 02:00:00`, `${morning} 03:00:00`),
+        sleep("AsleepREM", `${morning} 03:00:00`, `${morning} 05:00:00`),
+        sleep("Awake", `${morning} 05:00:00`, `${morning} 05:10:00`),
+        `<Record type="HKQuantityTypeIdentifierRespiratoryRate" sourceName="Test Watch" unit="count/min" startDate="${morning} 01:00:00 -0600" endDate="${morning} 01:00:00 -0600" value="14.3"/>`,
+      ];
+      const xml = [
+        "<HealthData>",
+        `<ExportDate value="2026-11-25 10:30:00 -0600"/>`,
+        ...night("2025-03-03", "2025-03-04"),
+        ...night("2025-03-04", "2025-03-05"),
+        `<Record type="HKQuantityTypeIdentifierAppleSleepingWristTemperature" sourceName="Test Watch" unit="degC" startDate="2025-03-04 23:30:00 -0600" endDate="2025-03-05 05:00:00 -0600" value="35.37"/>`,
+        "</HealthData>",
+      ].join("\n");
+      await writeFile(join(dir, "src/apple_health_export/export.xml"), xml);
+      const zip = join(dir, "export.zip");
+      expect(spawnSync("zip", ["-qr", zip, "apple_health_export"], { cwd: join(dir, "src") }).status).toBe(0);
+      const r = run([zip], { HEALTH_OUT: join(dir, "health.json") });
+      expect(r.status).toBe(0);
+      for (const label of ["Deep sleep", "REM sleep", "Core sleep", "Awake", "Respiratory rate"]) {
+        expect(r.stdout).toContain(`\n${label}: 2025-03-04 to 2025-03-05, 2 nights\n`);
+      }
+      expect(r.stdout).toContain("\nWrist temperature: 2025-03-05 to 2025-03-05, 1 night\n");
+      expect(r.stdout).toContain("\nSleep: 2025-03-04 to 2025-03-05\n");
+      for (const secret of ["14.3", "35.37", "Test Watch"]) expect(r.stdout).not.toContain(secret);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   describe("refuses to write an export it can't use", () => {
     const refuse = async (xml: string, message: string) => {
       const dir = await mkdtemp(join(tmpdir(), "import-health-"));

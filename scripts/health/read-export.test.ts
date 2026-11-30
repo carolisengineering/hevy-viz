@@ -17,6 +17,11 @@ const bodyMass = (unit = "lb", type = "BodyMass", value = "150.2") =>
 const restingLine = (unit = "count/min") =>
   `<Record type="HKQuantityTypeIdentifierRestingHeartRate" sourceName="Test Watch" unit="${unit}" startDate="2025-03-04 00:00:00 -0600" endDate="2025-03-04 23:59:00 -0600" value="58"/>`;
 
+const respLine = (unit = "count/min") =>
+  `<Record type="HKQuantityTypeIdentifierRespiratoryRate" sourceName="Test Watch" unit="${unit}" startDate="2025-03-04 02:10:00 -0600" endDate="2025-03-04 02:10:00 -0600" value="14.2"/>`;
+const tempLine = (unit = "degC", value = "35.2") =>
+  `<Record type="HKQuantityTypeIdentifierAppleSleepingWristTemperature" sourceName="Test Watch" unit="${unit}" startDate="2025-03-03 23:30:00 -0600" endDate="2025-03-04 06:30:00 -0600" value="${value}"/>`;
+
 async function* gen(lines: string[]) {
   for (const l of lines) yield l;
 }
@@ -74,6 +79,29 @@ describe("parseLine", () => {
     });
     expect(parseLine(sleepLine("HKCategoryValueSleepAnalysisInBed"))).toMatchObject({ stage: "other" });
     expect(parseLine(sleepLine("HKCategoryValueSleepAnalysisAwake"))).toMatchObject({ stage: "awake" });
+  });
+
+  it("reads each sleep stage", () => {
+    const stage = (value: string) => (parseLine(sleepLine(`HKCategoryValueSleepAnalysis${value}`)) as { stage: string }).stage;
+    expect(stage("AsleepCore")).toBe("core");
+    expect(stage("AsleepDeep")).toBe("deep");
+    expect(stage("AsleepREM")).toBe("rem");
+    expect(stage("Awake")).toBe("awake");
+    expect(stage("Asleep")).toBe("unspecified");
+    expect(stage("AsleepUnspecified")).toBe("unspecified");
+    expect(stage("AsleepLight")).toBe("unspecified");
+    expect(stage("InBed")).toBe("other");
+  });
+
+  it("parses a RespiratoryRate record", () => {
+    expect(parseLine(respLine())).toEqual({ kind: "respiratory", start: "2025-03-04 02:10:00", value: 14.2 });
+    expect(() => parseLine(respLine("count/s"))).toThrow(/RespiratoryRate.*unit/);
+  });
+
+  it("parses a wrist temperature in degC and degF", () => {
+    expect(parseLine(tempLine())).toEqual({ kind: "wristTemp", end: "2025-03-04 06:30:00", celsius: 35.2 });
+    expect((parseLine(tempLine("degF", "95.36")) as { celsius: number }).celsius).toBeCloseTo(35.2, 6);
+    expect(() => parseLine(tempLine("K", "308.35"))).toThrow(/AppleSleepingWristTemperature.*unit/);
   });
 
   it("parses ActivitySummary and ExportDate", () => {
@@ -152,6 +180,8 @@ describe("importLines", () => {
     ` <ActivitySummary dateComponents="2025-03-04" activeEnergyBurned="500" activeEnergyBurnedUnit="kcal" appleExerciseTime="30"/>`,
     ` ${bodyMass()}`,
     ` ${restingLine()}`,
+    ` ${respLine()}`,
+    ` ${tempLine()}`,
   ];
 
   it("aggregates the wanted lines into a dataset", async () => {
@@ -161,7 +191,7 @@ describe("importLines", () => {
       source: "apple-health",
       imported_at: "2026-11-25T17:00:00.000Z",
       export_date: "2026-11-25",
-      days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420, core_min: 420, deep_min: 0, rem_min: 0, awake_min: 0, weight_kg: 68.13, resting_hr: 58 }],
+      days: [{ date: "2025-03-04", steps: 412, distance_km: 1.61, active_kcal: 500, exercise_min: 30, sleep_min: 420, core_min: 420, deep_min: 0, rem_min: 0, awake_min: 0, weight_kg: 68.13, resting_hr: 58, resp_rate: 14.2, wrist_temp_c: 35.2 }],
       workouts: [],
     });
     expect(progress.at(-1)).toBe(doc.length);
