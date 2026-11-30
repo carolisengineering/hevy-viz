@@ -328,13 +328,24 @@ test.describe("detail page", () => {
 
   test("offers Show all time only when the range isn't already all time", async ({ page }) => {
     const health = readHealthSample();
-    health.days = health.days.map(({ sleep_min: _sleep, ...rest }) => rest);
+    // Sleep stops before the last 90 days, so all time has some.
+    health.days = health.days.map(({ sleep_min, ...rest }) => (rest.date >= "2026-08-01" ? rest : { ...rest, sleep_min }));
     await serveHealth(page, health);
     await page.goto("/#/activity/sleep");
     await page.click('button[role=radio]:has-text("90 days")');
     await expect(page.getByText("No data in this range.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Show all time" })).toBeVisible();
-    await page.click('button[role=radio]:has-text("All time")');
+    await page.getByRole("button", { name: "Show all time" }).click();
+    await expect(page.getByRole("radio", { name: "All time" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator("path.series-line").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
+  });
+
+  test("offers no Show all time for a measure with no data at all", async ({ page }) => {
+    const health = readHealthSample();
+    health.days = health.days.map(({ sleep_min: _sleep, ...rest }) => rest);
+    await serveHealth(page, health);
+    await page.goto("/#/activity/sleep");
+    await page.click('button[role=radio]:has-text("90 days")');
     await expect(page.getByText("No data in this range.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
   });

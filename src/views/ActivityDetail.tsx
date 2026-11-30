@@ -82,6 +82,8 @@ export function ActivityDetail({ training, health, view, measure, range, unit, h
   const changes = useMemo(() => (measure === "weight" && days && w ? yearlyChange(days, measure, w) : undefined), [days, w, measure]);
   const info: HealthMeasure = (sleep ? SLEEP_MEASURES : ACTIVITY_MEASURES).find((m) => m.id === measure)!;
   // Sample workouts never sit beside a real export, so that page has nothing to show in any range.
+  // The measure's first day anywhere in the file: null when a range change can't help.
+  const first = days ? firstDayOf(days, measure) : null;
   const trainingHidden = measure === "training" && health.status === "ready" && !trainingBesideHealth(training.data.source, health.data.source);
 
   let body;
@@ -97,7 +99,7 @@ export function ActivityDetail({ training, health, view, measure, range, unit, h
     body = (
       <div className="empty-state">
         <p>No data in this range.</p>
-        {range.id !== "all" && (
+        {range.id !== "all" && first != null && (
           <button className="link" onClick={onShowAll}>
             Show all time
           </button>
@@ -113,7 +115,6 @@ export function ActivityDetail({ training, health, view, measure, range, unit, h
   }
 
   // A measure that starts with the Watch, the first Hevy workout or sleep stages says when; the chart simply starts at the first month with data.
-  const first = days ? firstDayOf(days, measure) : null;
   const startLine = first != null && w != null && w.from < first ? startLineFor(info.startNote, formatMonth(first.slice(0, 7))) : null;
   const subtitle = sleep
     ? "Averages"

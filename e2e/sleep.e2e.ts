@@ -142,6 +142,14 @@ test.describe("detail pages", () => {
     }
   });
 
+  test("offers no Show all time for a measure with no data at all", async ({ page }) => {
+    await serveHealth(page, beforeSleepStages());
+    await page.goto("/#/sleep/deep");
+    await page.click('button[role=radio]:has-text("90 days")');
+    await expect(page.getByText("No data in this range.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
+  });
+
   test("has no dead button on an old export at all time", async ({ page }) => {
     await serveHealth(page, beforeSleepStages());
     await page.goto("/#/sleep/deep");
