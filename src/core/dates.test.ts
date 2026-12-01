@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, MS_PER_DAY, parseDay, toLocalDay, weekStart } from "./dates";
+import { addDays, localMinuteOfDay, MS_PER_DAY, parseDay, toLocalDay, weekStart } from "./dates";
 
 describe("toLocalDay", () => {
   it("puts an evening workout west of UTC on the local day", () => {
@@ -46,5 +46,19 @@ describe("weekStart", () => {
 describe("MS_PER_DAY", () => {
   it("is 24 hours", () => {
     expect(MS_PER_DAY).toBe(24 * 60 * 60 * 1000);
+  });
+});
+
+describe("localMinuteOfDay", () => {
+  it("reads local wall time before a clock change", () => {
+    expect(localMinuteOfDay("2026-03-08T01:30:00Z", "America/Chicago")).toBe(19 * 60 + 30);
+  });
+
+  it("reads local wall time after a clock change", () => {
+    expect(localMinuteOfDay("2026-03-09T01:30:00Z", "America/Chicago")).toBe(20 * 60 + 30);
+  });
+
+  it("is 0 at midnight", () => {
+    expect(localMinuteOfDay("2026-01-05T00:00:00Z", "UTC")).toBe(0);
   });
 });
