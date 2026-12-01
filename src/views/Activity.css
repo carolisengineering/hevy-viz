@@ -235,3 +235,32 @@
 .sleep-note {
   margin-top: 14px;
 }
+
+/* How exercise lines up with sleep: a box under the Sleep tab's rows. */
+.sleep-compare {
+  margin-top: 28px;
+}
+.sleep-compare h4 {
+  margin: 16px 0 4px;
+}
+.sleep-compare tbody th {
+  position: static;
+  width: 190px;
+  color: var(--ink);
+  background: none;
+}
+.sleep-compare td.num {
+  width: 1%;
+  white-space: nowrap;
+}
+.sleep-compare-nights {
+  color: var(--ink-soft);
+}
+.sleep-compare p {
+  margin: 12px 0 0;
+}
+@media (max-width: 699px) {
+  .sleep-compare tbody th {
+    width: auto;
+  }
+}
