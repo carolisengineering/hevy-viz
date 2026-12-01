@@ -21,6 +21,17 @@ export function toLocalDay(iso: string, timeZone: string): string {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+const clockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Minutes after local midnight (0–1439) of an ISO timestamp in `timeZone`, by wall time on that date. */
+export function localMinuteOfDay(iso: string, timeZone: string): number {
+  let fmt = clockFormatters.get(timeZone);
+  if (!fmt) clockFormatters.set(timeZone, (fmt = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })));
+  const parts = fmt.formatToParts(new Date(iso));
+  const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)!.value);
+  return get("hour") * 60 + get("minute");
+}
+
 /** UTC midnight of a day. Days are placed on UTC scales so no zone shifts them. */
 export const parseDay = (day: string): Date => new Date(`${day}T00:00:00Z`);
 

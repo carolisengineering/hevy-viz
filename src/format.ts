@@ -1,6 +1,6 @@
 // Display formatting shared by every view, the chart and its table.
 import { parseDay } from "./core/dates";
-import { MEASURES, STEP_BAND_FLOORS, type HealthMeasureId, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
+import { MEASURES, STEP_BAND_FLOORS, type HealthMeasureId, type SleepMeasureId, type MeasureId, type RecentStretch, type StretchRow, type StretchRowId } from "./core/health";
 import type { HealthDay, HealthWorkout } from "./core/types";
 import { METRIC_LABEL, type MetricId, type ProgressPoint } from "./core/progress";
 
@@ -212,6 +212,35 @@ export function formatHealth(measure: HealthMeasureId, value: number, unit: Unit
       const total = Math.round(value);
       return `${Math.floor(total / 60)}h${String(total % 60).padStart(2, "0")}`;
     }
+  }
+}
+
+/** `v` signed, to `decimals` places, with one more place when that would read as zero: "+9", "−0.4". */
+function signedText(v: number, decimals: number): string {
+  let text = Math.abs(v).toFixed(decimals);
+  if (Number(text) === 0) text = Math.abs(v).toFixed(decimals + 1);
+  return `${v > 0 ? "+" : v < 0 ? "−" : ""}${text}`;
+}
+
+/** "+9 min", "−14 min", "+1h05", "+0.6 bpm", "−0.3 breaths/min", "+0.4 °F": a matched difference in a Sleep measure. */
+export function formatSleepDifference(measure: SleepMeasureId, diff: number, unit: Unit): string {
+  switch (measure) {
+    case "asleep": {
+      const total = Math.round(Math.abs(diff));
+      if (total >= 60) return `${diff > 0 ? "+" : "−"}${Math.floor(total / 60)}h${String(total % 60).padStart(2, "0")}`;
+      return `${signedText(diff, 0)} min`;
+    }
+    case "deep":
+    case "rem":
+    case "core":
+    case "awake":
+      return `${signedText(diff, 0)} min`;
+    case "heart-rate":
+      return `${signedText(diff, 1)} bpm`;
+    case "respiratory":
+      return `${signedText(diff, 1)} breaths/min`;
+    case "temperature":
+      return `${signedText(unit === "lb" ? diff * 1.8 : diff, 1)} ${unit === "lb" ? "°F" : "°C"}`;
   }
 }
 

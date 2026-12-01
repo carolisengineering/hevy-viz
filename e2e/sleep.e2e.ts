@@ -158,3 +158,37 @@ test.describe("detail pages", () => {
     await expect(page.getByRole("button", { name: "Show all time" })).toHaveCount(0);
   });
 });
+
+test.describe("comparisons", () => {
+  // The sample's workouts start at 17:xx UTC; far east of UTC they'd move to the next day.
+  test.use({ timezoneId: "UTC" });
+  const section = (page: import("@playwright/test").Page) => page.locator(".sleep-compare");
+
+  test("shows the planted finding on the sample", async ({ page }) => {
+    await page.goto("/#/sleep");
+    await expect(section(page).getByRole("heading", { name: "How exercise lines up with your sleep" })).toBeVisible();
+    await expect(section(page)).toContainText("All nights since");
+    await expect(section(page)).toContainText("each compared with nights on the same weekday in the same three months.");
+    await expect(section(page).getByText(/^After lifting days \(/)).toBeVisible();
+    await expect(section(page).locator("tr", { hasText: "Deep sleep" }).locator("td").first()).toHaveText(/^\+\d+ min$/);
+    await expect(section(page).getByText(/^Nothing clear for:/)).toHaveText(/^Nothing clear for: steps \(\d+ vs\. \d+ nights\)\.$/);
+    await expect(section(page).getByText(/^Too few nights for:/)).toContainText("late workouts");
+    await expect(section(page).getByText("A difference shows only when it's too large to be chance. Resting heart rate is the next day's figure.")).toBeVisible();
+  });
+
+  test("asks for Hevy data beside a real export", async ({ page }) => {
+    const health = readHealthSample();
+    health.source = "apple-health";
+    await serveHealth(page, health);
+    await page.goto("/#/sleep");
+    await expect(section(page).getByText("Sync your Hevy workouts to compare them with your sleep.")).toBeVisible();
+    await expect(section(page).getByText(/^After /)).toHaveCount(0);
+  });
+
+  test("compares an export made before sleep stages", async ({ page }) => {
+    await serveHealth(page, beforeSleepStages());
+    await page.goto("/#/sleep");
+    await expect(section(page).getByRole("heading", { name: "How exercise lines up with your sleep" })).toBeVisible();
+    await expect(section(page).getByText(/^Too few nights for:/)).toContainText("late workouts");
+  });
+});

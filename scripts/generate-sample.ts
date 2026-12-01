@@ -174,6 +174,14 @@ for (const day of days) {
   if (day.date >= WRIST_TEMP_START && sleepRand() < 9 / 10) day.wrist_temp_c = Math.round(sleepBetween(35.0, 35.6) * 100) / 100;
 }
 
+// A planted effect so the Sleep tab's comparisons show a finding: 25 more minutes of deep sleep on
+// nights after a sample workout. Fixed, so nothing above changes but deep sleep.
+const liftedDays = new Set(workouts.map((w) => w.start_time.slice(0, 10)));
+for (const day of days) {
+  const before = new Date(Date.parse(`${day.date}T00:00:00Z`) - MS_PER_DAY).toISOString().slice(0, 10);
+  if (day.deep_min !== undefined && liftedDays.has(before)) day.deep_min += 25;
+}
+
 // Health workouts, from a third seeded generator so the days above never change.
 // Own workouts run 14:00–16:30 UTC; sample sessions start at 17:00 UTC, so they never overlap.
 const workoutRand = makeRng(11);
