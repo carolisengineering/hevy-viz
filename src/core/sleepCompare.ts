@@ -283,3 +283,17 @@ export function compareSleep(health: HealthDataset, training: Training, timeZone
   });
   return { status: "compared", since: nights[0]?.night.date ?? null, comparisons };
 }
+
+const cache = new WeakMap<HealthDataset, WeakMap<Training, SleepComparison>>();
+
+/**
+ * `compareSleep`, worked out once per loaded Health file and Training data: the Sleep tab
+ * unmounts on every route change, and the comparison takes a noticeable moment on a real export.
+ */
+export function cachedCompareSleep(health: HealthDataset, training: Training, timeZone: string, shuffles = SHUFFLES): SleepComparison {
+  let byTraining = cache.get(health);
+  if (!byTraining) cache.set(health, (byTraining = new WeakMap()));
+  let result = byTraining.get(training);
+  if (!result) byTraining.set(training, (result = compareSleep(health, training, timeZone, shuffles)));
+  return result;
+}

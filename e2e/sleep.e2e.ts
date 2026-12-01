@@ -171,6 +171,7 @@ test.describe("comparisons", () => {
     await expect(section(page)).toContainText("each compared with nights on the same weekday in the same three months.");
     await expect(section(page).getByText(/^After lifting days \(/)).toBeVisible();
     await expect(section(page).locator("tr", { hasText: "Deep sleep" }).locator("td").first()).toHaveText(/^\+\d+ min$/);
+    await expect(section(page).getByText(/^Nothing clear for:/)).toHaveText(/^Nothing clear for: steps \(\d+ vs\. \d+ nights\)\.$/);
     await expect(section(page).getByText(/^Too few nights for:/)).toContainText("late workouts");
     await expect(section(page).getByText("A difference shows only when it's too large to be chance. Resting heart rate is the next day's figure.")).toBeVisible();
   });

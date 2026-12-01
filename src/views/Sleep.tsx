@@ -5,7 +5,7 @@ import { ActivityRow } from "../components/ActivityRow";
 import { HealthImportHelp } from "../components/HealthImportHelp";
 import { SleepComparisons } from "../components/SleepComparisons";
 import { healthEndDay, healthWindow, SLEEP_MEASURES, sleepDays } from "../core/health";
-import { compareSleep } from "../core/sleepCompare";
+import { cachedCompareSleep } from "../core/sleepCompare";
 import type { DateRange } from "../core/ranges";
 import type { Training } from "../core/training";
 import { formatDate, TEMPERATURE_COMPARED, type Unit } from "../format";
@@ -25,8 +25,8 @@ interface Props {
 /** Eight sleep measures from Apple Health, each a row of monthly averages on one shared timeline, like the Activity tab. */
 export function Sleep({ training, health, range, unit, hevyIsSample }: Props) {
   const days = useMemo(() => (health.status === "ready" ? sleepDays(health.data.days) : null), [health]);
-  // Doesn't depend on the range or the unit, so it's worked out once per load.
-  const comparison = useMemo(() => (health.status === "ready" ? compareSleep(health.data, training, TIME_ZONE) : null), [health, training]);
+  // Doesn't depend on the range or the unit, so it's worked out once per load, not on every visit to the tab.
+  const comparison = health.status === "ready" ? cachedCompareSleep(health.data, training, TIME_ZONE) : null;
   let body;
   if (health.status === "loading") {
     body = <p className="quiet">Loading…</p>;

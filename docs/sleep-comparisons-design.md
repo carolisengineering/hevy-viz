@@ -8,7 +8,7 @@ Choices are the author's unless marked as the owner's.
 
 The owner wants to know how their exercise habits affect how well they sleep, and wants something to come back to, not a one-time answer *(owner, 2026-11-28)*. Part 1 put the sleep measures on the Sleep tab over the years. Part 2 sets them against exercise.
 
-The project's standing condition: build it "only if the data can support honest conclusions" *(owner, 2026-11-25)*. Part 1's checkpoint found about three years of staged nights in the owner's export, roughly two-thirds of them after a lifting day, which is enough for the comparisons below.
+The project's standing condition: build it "only if the data can support honest conclusions" *(owner, 2026-11-25)*. Part 1's checkpoint counted the nights with each measure, and there are enough for the comparisons below.
 
 ## Goals
 
@@ -27,7 +27,7 @@ The project's standing condition: build it "only if the data can support honest 
 ## Anti-goals
 
 - **A finding the data doesn't support.** A difference that could be chance reads "no clear difference" *(owner's condition)*. Better to show nothing than a confident number that is noise.
-- **Weekends or seasons posing as exercise.** In the owner's data, rest days are unevenly spread across the week. A naive "lifting vs. rest" average would partly measure "weekday vs. weekend".
+- **Weekends or seasons posing as exercise.** Rest days are rarely spread evenly across the week. A naive "lifting vs. rest" average would partly measure "weekday vs. weekend".
 - **Good-or-bad labels.** The page states the difference ("Deep sleep +9 min"), never "better" or "worse": for respiratory rate or wrist temperature there's no clear good direction, and the owner draws the conclusion. *(Author's call.)*
 - **The owner's values in the repo.** The repo is public. This document, tests, fixtures and the PR description keep to rules and invented values. The checkpoint's results are shown to the owner locally only.
 - **Invented workouts beside a real export.** As on the Activity tab (`trainingBesideHealth`), the Hevy sample never sits beside a real Health export.
@@ -53,7 +53,7 @@ Each habit is a property of an exercise day D. Its effect is read on **the night
 
 - **Late:** on a day with more than one workout, the latest start counts, since it is closest to bed. *(Author's call.)* Start times are local, by the same time zone as `training.days`.
 - **Long:** a day's time lifting is `DayLoad.minutes`, the union of its workouts' intervals. Days without a usable length (`minutes` is 0, because no workout had a usable `workoutMinutes`) are left out of this habit. The owner chose length over working sets because they don't spend much time chatting between sets *(owner, 2026-12-01)*.
-- **Steps:** one measure stands in for overall activity. In the owner's data, steps, exercise minutes and active calories mostly agree, and the last two include lifting time, so they'd partly measure lifting again. *(Author's call; the owner's notes listed all three.)* Lifting is part of the matching for steps: a lifting day is only compared with lifting days, a rest day with rest days.
+- **Steps:** one measure stands in for overall activity. Steps, exercise minutes and active calories tend to move together, and the last two include lifting time, so they'd partly measure lifting again. *(Author's call; the owner's notes listed all three.)* Lifting is part of the matching for steps: a lifting day is only compared with lifting days, a rest day with rest days.
 - **Thirds** are cut over the days in the comparison period (below), once, and don't move with the header's range. A day exactly on a cut goes to the middle third. The middle third is left out.
 
 ## The sleep measures
@@ -62,13 +62,13 @@ All eight of part 1's rows, with the same values: time asleep, deep, REM, core, 
 
 - Each comparison uses only nights that have that measure **and** at least 3 hours asleep, so every count really is nights, including for resting heart rate, which is recorded on days the Watch wasn't worn to bed. *(Author's call, from the builder check.)* Wrist temperature, which starts later, has fewer nights; its count says so.
 - **Resting heart rate** is the Health app's figure for day D+1, which covers that whole day, not only the night. It stays, because the owner asked for all the measures; a one-line note under the section says so. *(Author's call.)*
-- **Naps** are merged into their day's figures by part 1's import (`nightDay`), so a nap the day after can't be separated from the night without changing the import. Nap-only days (under 3 hours asleep in total) are left out of every comparison by the rule above; naps that share a day with a night stay in. In the owner's data nap-only days are rare. *(Author's call; changing the import is out of scope.)*
-- **Zero stages:** part 1's rule stays (a staged night writes 0 for a stage its source never recorded). The owner's export has no staged nights with 0 deep sleep. *(Author's proposal, 2026-12-01; the owner didn't object.)*
+- **Naps** are merged into their day's figures by part 1's import (`nightDay`), so a nap the day after can't be separated from the night without changing the import. Nap-only days (under 3 hours asleep in total) are left out of every comparison by the rule above; naps that share a day with a night stay in. *(Author's call; changing the import is out of scope.)*
+- **Zero stages:** part 1's rule stays (a staged night writes 0 for a stage its source never recorded). *(Author's proposal, 2026-12-01; the owner didn't object.)*
 
 ## Which nights
 
 - **The comparison period** runs from the first night with sleep stages to the last complete night: the night after day D counts when D is on or after Hevy's first workout day, D is on or before `trainingCoverEnd` (so days after a stale sync aren't counted as rest), and D+1 is before the export date (the night on the export date may be cut short).
-- **It ignores the header's range.** A short range would almost always read "no clear difference", which is no use to come back to. The section's heading names the period ("all nights since Jan 2024"). *(Author's proposal; the owner didn't object.)*
+- **It ignores the header's range.** A short range would almost always read "no clear difference", which is no use to come back to. The section's heading names the period ("all nights since Mar 2022"). *(Author's proposal; the owner didn't object.)*
 - Before stages began, time asleep came from other sources (the phone), so the period starts with stages for every measure, to keep one era. *(Author's call.)*
 
 ## Is the difference clear?
@@ -94,14 +94,14 @@ Below the rows and their axis on the Sleep tab, before the temperature note.
 
 ```
 How exercise lines up with your sleep
-All nights since Jan 2024, each compared with nights on the same weekday in the same three months.
+All nights since Mar 2022, each compared with nights on the same weekday in the same three months.
 
-After lifting days (612 nights) vs. rest days (301)
+After lifting days (350 nights) vs. rest days (420)
   Deep sleep          +9 min
-After late workouts, 8 pm or later (74) vs. earlier ones (590)
+After late workouts, 8 pm or later (52) vs. earlier ones (298)
   Time asleep         −14 min
   Respiratory rate    +0.3 breaths/min
-Nothing clear for: long workouts (205 vs. 201 nights), steps (298 vs. 301).
+Nothing clear for: long workouts (110 vs. 115 nights), steps (240 vs. 251).
 Too few nights for: wrist temperature after late workouts.
 
 A difference shows only when it's too large to be chance. Resting heart rate is the next day's figure.

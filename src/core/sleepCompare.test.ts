@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
 import type { ActivityDay } from "./health";
-import { cellOf, compareSleep, comparisonNights, habitGroups, holm, matchedDifference, seededRandom, shuffleP, thirdCuts, type CellValues, type CompareNight } from "./sleepCompare";
+import { cachedCompareSleep, cellOf, compareSleep, comparisonNights, habitGroups, holm, matchedDifference, seededRandom, shuffleP, thirdCuts, type CellValues, type CompareNight } from "./sleepCompare";
 import { dataset, template, workout } from "./testkit";
 import { buildTraining, type Training } from "./training";
 import type { HealthDataset, HealthDay, HevyWorkout } from "./types";
@@ -353,6 +353,14 @@ describe("compareSleep", () => {
   it("gives the same result twice", () => {
     const { health, training } = planted();
     expect(compareSleep(health, training, TZ, 1000)).toEqual(compareSleep(health, training, TZ, 1000));
+  });
+
+  it("works a comparison out once per load, however often the tab opens", () => {
+    const { health, training } = planted();
+    const first = cachedCompareSleep(health, training, TZ, 200);
+    expect(cachedCompareSleep(health, training, TZ, 200)).toBe(first);
+    const other = buildTraining(training.data, TZ, NOW);
+    expect(cachedCompareSleep(health, other, TZ, 200)).not.toBe(first);
   });
 
   it("asks for Hevy data beside a real export when Hevy is the sample", () => {
