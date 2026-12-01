@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityDay } from "./health";
-import { cellOf, comparisonNights, habitGroups, thirdCuts, type CompareNight } from "./sleepCompare";
+import { cellOf, comparisonNights, habitGroups, holm, matchedDifference, seededRandom, shuffleP, thirdCuts, type CellValues, type CompareNight } from "./sleepCompare";
 import { dataset, template, workout } from "./testkit";
 import { buildTraining, type Training } from "./training";
 import type { HevyWorkout } from "./types";
@@ -147,5 +147,115 @@ describe("habitGroups", () => {
       ["2025-03-04", "a"],
       ["2025-03-05", "b"],
     ]);
+  });
+});
+
+/** Normal noise from a seeded generator (Box–Muller). */
+function normal(rand: () => number): () => number {
+  return () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+}
+
+/** `count` cells, each with `perGroup` values in a and in b; a is shifted by `shift`. */
+function noiseCells(rand: () => number, count: number, perGroup: number, shift = 0): Map<string, CellValues> {
+  const z = normal(rand);
+  const cells = new Map<string, CellValues>();
+  for (let c = 0; c < count; c++) {
+    cells.set(`c${c}`, { a: Array.from({ length: perGroup }, () => z() + shift), b: Array.from({ length: perGroup }, () => z()) });
+  }
+  return cells;
+}
+
+describe("matchedDifference", () => {
+  it("weights each cell's gap by n_a·n_b/(n_a+n_b)", () => {
+    const m = matchedDifference(
+      new Map([
+        ["x", { a: [10, 10], b: [0, 0] }],
+        ["y", { a: [1], b: [1, 1, 1] }],
+      ]),
+    )!;
+    // x: weight 1, gap 10; y: weight 0.75, gap 0.
+    expect(m.difference).toBeCloseTo(10 / 1.75, 9);
+    expect(m.nightsA).toBe(3);
+    expect(m.nightsB).toBe(5);
+  });
+
+  it("leaves a one-sided cell out of the counts", () => {
+    const m = matchedDifference(
+      new Map([
+        ["x", { a: [2], b: [1] }],
+        ["y", { a: [], b: [5, 5, 5] }],
+      ]),
+    )!;
+    expect(m).toEqual({ difference: 1, nightsA: 1, nightsB: 1 });
+  });
+
+  it("gives none when no cell has both groups", () => {
+    expect(matchedDifference(new Map([["x", { a: [1], b: [] }]]))).toBeNull();
+  });
+});
+
+describe("seededRandom", () => {
+  it("repeats for the same seed and stays in [0, 1)", () => {
+    const take = () => {
+      const r = seededRandom(1);
+      return Array.from({ length: 5 }, r);
+    };
+    const first = take();
+    expect(take()).toEqual(first);
+    for (const v of first) expect(v >= 0 && v < 1).toBe(true);
+  });
+});
+
+describe("shuffleP", () => {
+  it("finds a shift of one standard deviation", () => {
+    const cells = noiseCells(seededRandom(3), 2, 20, 1);
+    expect(shuffleP(cells, 2000, 1)).toBeLessThan(0.001);
+  });
+
+  it("finds nothing when both groups hold the same values", () => {
+    const cells = new Map([["x", { a: [1, 2, 3, 4, 5], b: [1, 2, 3, 4, 5] }]]);
+    expect(shuffleP(cells, 2000, 1)).toBeGreaterThan(0.5);
+  });
+
+  it("gives the same p for the same inputs and seed", () => {
+    const cells = noiseCells(seededRandom(5), 3, 8, 0.3);
+    expect(shuffleP(cells, 500, 9)).toBe(shuffleP(cells, 500, 9));
+  });
+
+  it("ignores a one-sided cell", () => {
+    const cells = new Map([
+      ["x", { a: [1, 2, 3, 4, 5, 6], b: [1, 2, 3, 4, 5, 6] }],
+      ["y", { a: [100, 100, 100], b: [] }],
+    ]);
+    expect(Number.isNaN(shuffleP(cells, 500, 1))).toBe(false);
+    expect(shuffleP(cells, 500, 1)).toBeGreaterThan(0.5);
+  });
+});
+
+describe("holm", () => {
+  it("stops at the first p-value over its bar", () => {
+    expect(holm([0.01, 0.04, 0.03], 0.05)).toEqual([true, false, false]);
+  });
+
+  it("passes every p-value under its bar", () => {
+    expect(holm([0.001, 0.02, 0.04])).toEqual([true, true, true]);
+  });
+
+  it("handles no comparisons", () => {
+    expect(holm([])).toEqual([]);
+  });
+});
+
+describe("false findings", () => {
+  it("rarely shows a finding on data with no effect", () => {
+    // The method's nominal rate is 5% of datasets. The slack to 10% keeps a correct build from
+    // failing on an unlucky seed; a failure here is never fixed by changing the seed.
+    const rand = seededRandom(42);
+    let withFinding = 0;
+    for (let d = 0; d < 200; d++) {
+      const ps = Array.from({ length: 8 }, (_, i) => shuffleP(noiseCells(rand, 4, 10), 1000, i + 1));
+      if (holm(ps).some(Boolean)) withFinding++;
+    }
+    expect(withFinding).toBeLessThanOrEqual(20);
   });
 });

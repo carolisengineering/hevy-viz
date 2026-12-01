@@ -119,3 +119,105 @@ export function habitGroups(nights: readonly CompareNight[], habit: HabitId): Gr
       return byThirds(nights, (n) => n.steps, (n) => `${plain(n)}|${n.lifted ? "lift" : "rest"}`);
   }
 }
+
+/** One cell's values of a sleep measure, by group. */
+export interface CellValues {
+  a: number[];
+  b: number[];
+}
+
+/** A matched difference (a minus b) and the nights behind it, in cells where both groups occur. */
+export interface Matched {
+  difference: number;
+  nightsA: number;
+  nightsB: number;
+}
+
+const mean = (values: readonly number[]): number => values.reduce((s, v) => s + v, 0) / values.length;
+
+/**
+ * The weighted average of each cell's gap (mean of a minus mean of b), each cell weighted by
+ * n_a·n_b/(n_a+n_b), over cells with nights in both groups. Null when no cell has both.
+ */
+export function matchedDifference(cells: ReadonlyMap<string, CellValues>): Matched | null {
+  let sum = 0;
+  let weights = 0;
+  let nightsA = 0;
+  let nightsB = 0;
+  for (const { a, b } of cells.values()) {
+    if (a.length === 0 || b.length === 0) continue;
+    const w = (a.length * b.length) / (a.length + b.length);
+    sum += w * (mean(a) - mean(b));
+    weights += w;
+    nightsA += a.length;
+    nightsB += b.length;
+  }
+  return weights === 0 ? null : { difference: sum / weights, nightsA, nightsB };
+}
+
+/** mulberry32: a small seeded generator, so the page shows the same result for the same data. */
+export function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/**
+ * How often chance alone gives a matched difference at least as large as the real one, either way:
+ * within each cell with both groups, which nights are a is reshuffled (keeping n_a) `shuffles` times.
+ * p = (k + 1) / (shuffles + 1), counting the real one.
+ */
+export function shuffleP(cells: ReadonlyMap<string, CellValues>, shuffles: number, seed: number): number {
+  const real = matchedDifference(cells);
+  if (!real) return 1;
+  const taking = [...cells.values()].filter(({ a, b }) => a.length > 0 && b.length > 0);
+  const values = taking.map(({ a, b }) => Float64Array.from([...a, ...b]));
+  const nA = taking.map(({ a }) => a.length);
+  const nB = taking.map(({ b }) => b.length);
+  const totals = values.map((v) => v.reduce((s, x) => s + x, 0));
+  const weights = taking.map((_, i) => (nA[i]! * nB[i]!) / (nA[i]! + nB[i]!));
+  const weightSum = weights.reduce((s, w) => s + w, 0);
+  const bar = Math.abs(real.difference) - 1e-9;
+  const rand = seededRandom(seed);
+  let k = 0;
+  for (let s = 0; s < shuffles; s++) {
+    let sum = 0;
+    for (let c = 0; c < values.length; c++) {
+      const v = values[c]!;
+      const n = v.length;
+      const take = nA[c]!;
+      let sumA = 0;
+      // Partial Fisher–Yates: the first `take` places become a random group a. The array stays a
+      // permutation of the cell's values, so it can be reshuffled in place next time.
+      for (let i = 0; i < take; i++) {
+        const j = i + Math.floor(rand() * (n - i));
+        const x = v[j]!;
+        v[j] = v[i]!;
+        v[i] = x;
+        sumA += x;
+      }
+      sum += weights[c]! * (sumA / take - (totals[c]! - sumA) / nB[c]!);
+    }
+    if (Math.abs(sum / weightSum) >= bar) k++;
+  }
+  return (k + 1) / (shuffles + 1);
+}
+
+/**
+ * Holm's method: which comparisons are clear at `alpha` across all of them. Walking the p-values
+ * from smallest, the i-th (0-based) is clear when p < alpha / (m − i); the first that isn't stops it.
+ */
+export function holm(ps: readonly number[], alpha = 0.05): boolean[] {
+  const order = ps.map((_, i) => i).sort((x, y) => ps[x]! - ps[y]!);
+  const clear = ps.map(() => false);
+  for (let i = 0; i < order.length; i++) {
+    if (ps[order[i]!]! >= alpha / (order.length - i)) break;
+    clear[order[i]!] = true;
+  }
+  return clear;
+}
