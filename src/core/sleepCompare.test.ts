@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { addDays } from "./dates";
 import type { ActivityDay } from "./health";
-import { cellOf, comparisonNights, habitGroups, holm, matchedDifference, seededRandom, shuffleP, thirdCuts, type CellValues, type CompareNight } from "./sleepCompare";
+import { cellOf, compareSleep, comparisonNights, habitGroups, holm, matchedDifference, seededRandom, shuffleP, thirdCuts, type CellValues, type CompareNight } from "./sleepCompare";
 import { dataset, template, workout } from "./testkit";
 import { buildTraining, type Training } from "./training";
-import type { HevyWorkout } from "./types";
+import type { HealthDataset, HealthDay, HevyWorkout } from "./types";
 
 const TZ = "UTC";
 const squat = template("squat", "weight_reps", "quadriceps");
@@ -257,5 +258,117 @@ describe("false findings", () => {
       if (holm(ps).some(Boolean)) withFinding++;
     }
     expect(withFinding).toBeLessThanOrEqual(20);
+  });
+});
+
+describe("compareSleep", () => {
+  const NOW = new Date("2026-11-14T12:00:00Z");
+  const FIRST = "2025-01-06"; // a Monday
+  const WEEKS = 60;
+
+  /** 60 weeks of days; `lifts(day, rand)` decides lifting, `fill(day, liftedBefore, z)` the Health row. */
+  function build(lifts: (day: string, rand: () => number) => boolean, fill: (day: string, liftedBefore: boolean, z: () => number) => HealthDay) {
+    const rand = seededRandom(7);
+    const z = normal(rand);
+    const workouts: HevyWorkout[] = [];
+    const days: HealthDay[] = [];
+    const lifted = new Set<string>();
+    for (let i = 0; i < WEEKS * 7; i++) {
+      const day = addDays(FIRST, i);
+      if (lifts(day, rand)) {
+        lifted.add(day);
+        workouts.push(lift(`w${i}`, day, "09:00"));
+      }
+      days.push(fill(day, lifted.has(addDays(day, -1)), z));
+    }
+    const health: HealthDataset = { source: "apple-health", imported_at: "2026-11-14T12:00:00Z", export_date: "2026-11-14", days };
+    return { health, training: buildTraining(dataset(workouts, [squat]), TZ, NOW), lifted };
+  }
+
+  const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
+
+  /** Lifting Mon/Tue/Thu/Fri, every fifth such day skipped; deep sleep +20 min after lifting. */
+  function planted() {
+    let count = 0;
+    return build(
+      (day) => [1, 2, 4, 5].includes(weekday(day)) && ++count % 5 !== 0,
+      (day, liftedBefore, z) => ({
+        date: day,
+        steps: Math.round(9000 + 2000 * z()),
+        sleep_min: Math.round(430 + 20 * z()),
+        deep_min: Math.round(60 + 8 * z() + (liftedBefore ? 20 : 0)),
+        rem_min: Math.round(90 + 10 * z()),
+        core_min: Math.round(250 + 15 * z()),
+        awake_min: Math.round(20 + 5 * z()),
+        resting_hr: Math.round(58 + 2 * z()),
+        resp_rate: Math.round((14.5 + 0.5 * z()) * 10) / 10,
+        wrist_temp_c: Math.round((35.3 + 0.2 * z()) * 100) / 100,
+      }),
+    );
+  }
+
+  it("finds a planted difference in deep sleep after lifting", () => {
+    const { health, training } = planted();
+    const result = compareSleep(health, training, TZ, 1000);
+    if (result.status !== "compared") throw new Error(result.status);
+    expect(result.comparisons).toHaveLength(32);
+    const deep = result.comparisons.find((c) => c.habit === "lifting" && c.measure === "deep")!;
+    expect(deep.outcome).toBe("clear");
+    expect(Math.abs(deep.difference! - 20)).toBeLessThan(3);
+    expect(deep.nightsB).toBeGreaterThanOrEqual(20);
+  });
+
+  it("has too few nights for late workouts when none start at 8 pm", () => {
+    const { health, training } = planted();
+    const result = compareSleep(health, training, TZ, 1000);
+    if (result.status !== "compared") throw new Error(result.status);
+    const late = result.comparisons.filter((c) => c.habit === "late");
+    expect(late).toHaveLength(8);
+    for (const c of late) expect(c.outcome).toBe("too-few");
+  });
+
+  it("names the first night compared", () => {
+    const { health, training } = planted();
+    const result = compareSleep(health, training, TZ, 1000);
+    expect(result).toMatchObject({ status: "compared", since: addDays(FIRST, 1) });
+  });
+
+  it("doesn't mistake a weekend effect for lifting", () => {
+    const { health, training, lifted } = build(
+      (day, rand) => rand() < (weekday(day) === 6 ? 0.3 : 0.8),
+      (day, _liftedBefore, z) => ({ date: day, sleep_min: Math.round(420 + 20 * z() + (weekday(addDays(day, -1)) === 6 ? 120 : 0)) }),
+    );
+    // The trap is real: a plain average blames lifting for the long nights after Saturdays.
+    const nights = health.days.filter((d) => d.date > FIRST && d.date < health.export_date);
+    const avg = (xs: HealthDay[]) => xs.reduce((s, d) => s + d.sleep_min!, 0) / xs.length;
+    const plain = avg(nights.filter((d) => lifted.has(addDays(d.date, -1)))) - avg(nights.filter((d) => !lifted.has(addDays(d.date, -1))));
+    expect(plain).toBeLessThan(-30);
+    const result = compareSleep(health, training, TZ, 1000);
+    if (result.status !== "compared") throw new Error(result.status);
+    const asleep = result.comparisons.find((c) => c.habit === "lifting" && c.measure === "asleep")!;
+    expect(asleep.outcome).not.toBe("clear");
+    expect(Math.abs(asleep.difference!)).toBeLessThan(10);
+  });
+
+  it("gives the same result twice", () => {
+    const { health, training } = planted();
+    expect(compareSleep(health, training, TZ, 1000)).toEqual(compareSleep(health, training, TZ, 1000));
+  });
+
+  it("asks for Hevy data beside a real export when Hevy is the sample", () => {
+    const { health } = planted();
+    const sample = buildTraining(dataset([lift("a", "2025-03-03", "09:00")], [squat], "sample"), TZ, NOW);
+    expect(compareSleep(health, sample, TZ, 1000)).toEqual({ status: "needs-hevy" });
+  });
+
+  it("asks for Hevy data when the sync time can't be read", () => {
+    const { health } = planted();
+    const unreadable = buildTraining({ ...dataset([lift("a", "2025-03-03", "09:00")], [squat]), synced_at: "garbage" }, TZ, NOW);
+    expect(compareSleep(health, unreadable, TZ, 1000)).toEqual({ status: "needs-hevy" });
+  });
+
+  it("asks for Hevy data when there are no workouts", () => {
+    const { health } = planted();
+    expect(compareSleep(health, buildTraining(dataset([], [squat]), TZ, NOW), TZ, 1000)).toEqual({ status: "needs-hevy" });
   });
 });

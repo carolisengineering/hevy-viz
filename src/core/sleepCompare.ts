@@ -1,8 +1,9 @@
 // How exercise lines up with sleep: the nights after four exercise habits, compared with
 // matched nights (same weekday, same three months of the same year). Pure: no DOM, no fetch.
 import { addDays, localMinuteOfDay, parseDay, toLocalDay } from "./dates";
-import type { ActivityDay } from "./health";
+import { SLEEP_MEASURES, sleepDays, trainingBesideHealth, trainingCoverEnd, type ActivityDay, type SleepMeasureId } from "./health";
 import type { Training } from "./training";
+import type { HealthDataset } from "./types";
 
 export type HabitId = "lifting" | "late" | "long" | "steps";
 
@@ -220,4 +221,65 @@ export function holm(ps: readonly number[], alpha = 0.05): boolean[] {
     clear[order[i]!] = true;
   }
   return clear;
+}
+
+/** Shuffles per comparison. */
+export const SHUFFLES = 5000;
+
+/** Nights each group needs, in cells that take part, before a comparison is tested. */
+export const MIN_NIGHTS = 20;
+
+export type Outcome = "clear" | "not-clear" | "too-few";
+
+/** One habit against one sleep measure. */
+export interface Comparison {
+  habit: HabitId;
+  measure: SleepMeasureId;
+  outcome: Outcome;
+  /** Matched difference, a minus b, in the measure's own units (°C for temperature); null when no cell has both groups. */
+  difference: number | null;
+  nightsA: number;
+  nightsB: number;
+}
+
+export type SleepComparison =
+  | { status: "needs-hevy" }
+  /** `comparisons`: every habit against every measure, HABITS order then SLEEP_MEASURES order. `since`: the first night compared. */
+  | { status: "compared"; since: string | null; comparisons: Comparison[] };
+
+/**
+ * Every habit against every Sleep measure. Needs real Hevy data that can vouch for rest days: never
+ * the sample beside a real export, a readable sync time, and at least one workout. Comparisons with
+ * fewer than MIN_NIGHTS nights in either group aren't tested; the rest are judged together by Holm.
+ */
+export function compareSleep(health: HealthDataset, training: Training, timeZone: string, shuffles = SHUFFLES): SleepComparison {
+  const coverEnd = trainingBesideHealth(training.data.source, health.source) ? trainingCoverEnd(training, timeZone) : null;
+  if (coverEnd === null || training.days.size === 0) return { status: "needs-hevy" };
+  const nights = comparisonNights(sleepDays(health.days), training, coverEnd, health.export_date, timeZone);
+  const comparisons: Comparison[] = [];
+  const tested: { index: number; p: number }[] = [];
+  for (const habit of HABITS) {
+    const groups = habitGroups(nights, habit);
+    for (const measure of SLEEP_MEASURES) {
+      const cells = new Map<string, CellValues>();
+      for (const { cell, group, night } of groups) {
+        const value = night[measure.key];
+        if (value === undefined) continue;
+        let values = cells.get(cell);
+        if (!values) cells.set(cell, (values = { a: [], b: [] }));
+        values[group].push(value);
+      }
+      const matched = matchedDifference(cells);
+      const nightsA = matched?.nightsA ?? 0;
+      const nightsB = matched?.nightsB ?? 0;
+      const index = comparisons.length;
+      const enough = nightsA >= MIN_NIGHTS && nightsB >= MIN_NIGHTS;
+      if (enough) tested.push({ index, p: shuffleP(cells, shuffles, index + 1) });
+      comparisons.push({ habit, measure: measure.id, outcome: enough ? "not-clear" : "too-few", difference: matched?.difference ?? null, nightsA, nightsB });
+    }
+  }
+  holm(tested.map((t) => t.p)).forEach((clear, i) => {
+    if (clear) comparisons[tested[i]!.index]!.outcome = "clear";
+  });
+  return { status: "compared", since: nights[0]?.night.date ?? null, comparisons };
 }

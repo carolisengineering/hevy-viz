@@ -20,6 +20,7 @@ import {
   formatMonth,
   formatPointSet,
   formatShortDate,
+  formatSleepDifference,
   formatTempChange,
   formatValue,
   formatWeight,
@@ -354,5 +355,39 @@ describe("the sleep measures' formats", () => {
     expect([f.value(0.22), f.unit, f.scale]).toEqual(["+0.4", "°F", 1.8]);
     const c = healthFormat("temperature", "kg");
     expect([c.value(-0.2), c.unit, c.scale]).toEqual(["−0.2", "°C", 1]);
+  });
+});
+
+describe("formatSleepDifference", () => {
+  it("shows stage minutes whole", () => {
+    expect(formatSleepDifference("deep", 9.2, "lb")).toBe("+9 min");
+  });
+
+  it("adds a decimal rather than show zero minutes", () => {
+    expect(formatSleepDifference("deep", -0.4, "lb")).toBe("−0.4 min");
+  });
+
+  it("shows time asleep in minutes under an hour", () => {
+    expect(formatSleepDifference("asleep", -14, "lb")).toBe("−14 min");
+  });
+
+  it("shows time asleep in hours from an hour", () => {
+    expect(formatSleepDifference("asleep", 65, "lb")).toBe("+1h05");
+  });
+
+  it("shows heart rate to a tenth", () => {
+    expect(formatSleepDifference("heart-rate", 0.62, "lb")).toBe("+0.6 bpm");
+  });
+
+  it("shows respiratory rate to a tenth", () => {
+    expect(formatSleepDifference("respiratory", -0.3, "kg")).toBe("−0.3 breaths/min");
+  });
+
+  it("shows temperature in °F with lb", () => {
+    expect(formatSleepDifference("temperature", 0.2, "lb")).toBe("+0.4 °F");
+  });
+
+  it("adds a decimal rather than show zero degrees", () => {
+    expect(formatSleepDifference("temperature", -0.04, "kg")).toBe("−0.04 °C");
   });
 });
