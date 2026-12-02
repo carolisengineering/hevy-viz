@@ -131,13 +131,13 @@ Relay URL: the connector defaults to the owner's deployed URL as a constant. `HE
 $ npm run connect
 To link this computer, open https://<relay>/link and enter: WDJB-MJHT
 Waiting… (the code expires in 10 minutes)
-✓ Linked to sam@gmail.com
+✓ Linked to sam@example.com
 ✓ Connected. Claude can now reach your training data.
   Leave this running. Ctrl+C to disconnect.
 ```
 
 1. The connector calls `POST /link/start`. The `Gate` stores `{device_code, user_code, expires}` and returns both codes plus the URL.
-2. The user opens `/link` on any device, signs in with Google, enters the code, and confirms ("Link a computer to sam@gmail.com?").
+2. The user opens `/link` on any device, signs in with Google, enters the code, and confirms ("Link a computer to sam@example.com?").
 3. The `Gate` marks the code approved for that `sub`. `UserRelay(sub)` creates a connector token and stores only its SHA-256 hash, replacing any earlier one.
 4. The connector polls `POST /link/poll` (every 5 s, as the device-flow RFC suggests) and receives the token once.
 5. The connector saves it to `data/relay-token.json` (mode 0600; `data/` is already git-ignored) as `{relay, token, email}`.
@@ -230,7 +230,7 @@ The root page's privacy text says, in plain words: what passes through (each que
 
 ### 9. Pages
 
-Keep them minimal and server-rendered, with no framework, styled with the Training Notebook palette tokens from DESIGN.md if that's cheap, otherwise plain. The `/` page covers: what the relay is, the four setup steps (clone, sync, connect, add the connector URL), the privacy text, and when signed in, the status ("Computer connected, last seen 2 min ago"), "Unlink computer" and "Delete account". The `/link` page has the code field and the confirmation. The `/authorize` consent page says "Let <client name> use hevy-viz as sam@gmail.com?".
+Keep them minimal and server-rendered, with no framework, styled with the Training Notebook palette tokens from DESIGN.md if that's cheap, otherwise plain. The `/` page covers: what the relay is, the four setup steps (clone, sync, connect, add the connector URL), the privacy text, and when signed in, the status ("Computer connected, last seen 2 min ago"), "Unlink computer" and "Delete account". The `/link` page has the code field and the confirmation. The `/authorize` consent page says "Let <client name> use hevy-viz as sam@example.com?".
 
 ### 10. Deploy and setup (owner, once)
 

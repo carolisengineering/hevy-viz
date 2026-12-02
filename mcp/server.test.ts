@@ -279,13 +279,18 @@ describe("makeServerFactory", () => {
     const body1 = await listTitles(await connectTo(factory()));
 
     // Replace the contents with one invented exercise, keeping the mtime the cache was loaded at.
-    const invented = { ...sample, exercise_templates: [{ ...sample.exercise_templates[0], id: "invented", title: "Invented Zercher Hold" }], workouts: [] };
+    const invented = { ...sample, exercise_templates: [{ ...sample.exercise_templates[0], id: "invented", title: "Invented Zercher Hold" }],
+      workouts: [{ ...sample.workouts[0], exercises: [{ ...sample.workouts[0].exercises[0], title: "Invented Zercher Hold", exercise_template_id: "invented" }] }],
+    };
     writeFileSync(file, JSON.stringify(invented));
     utimesSync(file, pinned, pinned);
 
     expect(await listTitles(await connectTo(factory()))).toBe(body1);
     const fresh = await listTitles(await connectTo(createServer(file, "America/Chicago")));
-    expect(fresh).not.toBe(body1);
+    expect(fresh).toContain("Invented Zercher Hold");
+    const sampleTitle = sample.exercise_templates.map((t) => t.title).find((t) => body1.includes(t));
+    expect(sampleTitle).toBeDefined();
+    expect(fresh).not.toContain(sampleTitle);
   });
 
   it("servers from one factory share one in-flight sync_now", async () => {

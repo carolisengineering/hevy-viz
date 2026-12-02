@@ -2,6 +2,7 @@
 // Binds to 127.0.0.1 only and serves only /mcp. Diagnostics go to stderr.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -20,13 +21,13 @@ const toRequest = (req: IncomingMessage, url: string): Request => {
   return new Request(url, {
     method: req.method,
     headers,
-    ...(hasBody ? { body: req as unknown as ReadableStream, duplex: "half" } : {}),
+    ...(hasBody ? { body: Readable.toWeb(req), duplex: "half" } : {}),
   } as RequestInit);
 };
 
 export async function startHttpServer(
   newServer: () => McpServer,
-  options: { port: number; host?: string },
+  options: { port: number },
 ): Promise<{ url: string; close(): Promise<void> }> {
   const server = createServer((req, res: ServerResponse) => {
     void (async () => {
@@ -36,7 +37,8 @@ export async function startHttpServer(
         res.writeHead(403, { "content-type": "text/plain" }).end("Forbidden host.");
         return;
       }
-      if (new URL(req.url ?? "/", `http://${HOST}:${port}`).pathname !== "/mcp") {
+      // Compare the path as text: a malformed target such as "//" must be a 404, not a parse error.
+      if ((req.url ?? "/").split("?")[0] !== "/mcp") {
         res.writeHead(404, { "content-type": "text/plain" }).end("Not found.");
         return;
       }
@@ -51,7 +53,7 @@ export async function startHttpServer(
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(options.port, options.host ?? HOST, resolve);
+    server.listen(options.port, HOST, resolve);
   });
   const { port } = server.address() as AddressInfo;
   return {
@@ -81,6 +83,22 @@ async function main(): Promise<void> {
   console.error(`hevy-viz MCP over HTTP: ${url} (development only)`);
 }
 
+const runMain = async (): Promise<void> => {
+  try {
+    await main();
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    console.error(
+      code === "EADDRINUSE"
+        ? "That port is already in use. Stop the other server or set HEVY_VIZ_HTTP_PORT to a free port."
+        : e instanceof Error
+          ? e.message
+          : String(e),
+    );
+    process.exit(1);
+  }
+};
+
 // Started directly (npm run mcp:http), not imported by a test.
 const realPath = (path: string): string => {
   try {
@@ -89,4 +107,4 @@ const realPath = (path: string): string => {
     return "";
   }
 };
-if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) await main();
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) await runMain();
