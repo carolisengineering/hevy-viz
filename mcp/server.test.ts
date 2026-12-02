@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { HevyDataset } from "../src/core/types";
-import { createServer, loadTraining, resolveTimeZone } from "./server";
+import { createServer, loadTraining, makeServerFactory, resolveDataFile, resolveTimeZone } from "./server";
 import { ToolError } from "./tools";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -249,4 +249,83 @@ describe("resolveTimeZone", () => {
     expect(stderr).toContain('HEVY_VIZ_TZ "Chicago" isn\'t a time zone');
     expect(stdout).toBe("");
   }, 30_000);
+});
+
+describe("makeServerFactory", () => {
+  let dir: string;
+  const sample = JSON.parse(readFileSync(SAMPLE, "utf8")) as HevyDataset;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const connectTo = async (server: ReturnType<typeof createServer>) => {
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "hevy-viz-test", version: "0.0.0" });
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    return client;
+  };
+  const textOf = (result: unknown): string => (result as { content: { text: string }[] }).content[0].text;
+  const listTitles = async (client: Client): Promise<string> => textOf(await client.callTool({ name: "find_exercises", arguments: { limit: 50 } }));
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "hevy-viz-factory-"));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("servers from one factory share the loaded data", async () => {
+    const file = join(dir, "shared.json");
+    copyFileSync(SAMPLE, file);
+    // Pin the mtime to a whole millisecond so it can be put back exactly.
+    const pinned = new Date(1_700_000_000_000);
+    utimesSync(file, pinned, pinned);
+    const factory = makeServerFactory(file, "America/Chicago");
+    const body1 = await listTitles(await connectTo(factory()));
+
+    // Replace the contents with one invented exercise, keeping the mtime the cache was loaded at.
+    const invented = { ...sample, exercise_templates: [{ ...sample.exercise_templates[0], id: "invented", title: "Invented Zercher Hold" }],
+      workouts: [{ ...sample.workouts[0], exercises: [{ ...sample.workouts[0].exercises[0], title: "Invented Zercher Hold", exercise_template_id: "invented" }] }],
+    };
+    writeFileSync(file, JSON.stringify(invented));
+    utimesSync(file, pinned, pinned);
+
+    expect(await listTitles(await connectTo(factory()))).toBe(body1);
+    const fresh = await listTitles(await connectTo(createServer(file, "America/Chicago")));
+    expect(fresh).toContain("Invented Zercher Hold");
+    const sampleTitle = sample.exercise_templates.map((t) => t.title).find((t) => body1.includes(t));
+    expect(sampleTitle).toBeDefined();
+    expect(fresh).not.toContain(sampleTitle);
+  });
+
+  it("servers from one factory share one in-flight sync_now", async () => {
+    const file = join(dir, "sync-shared.json");
+    writeFileSync(file, JSON.stringify({ ...sample, source: "hevy" }));
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const eventCalls: string[] = [];
+    const fn = (async (input: string | URL | Request) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/workouts/events")) {
+        eventCalls.push(path);
+        await held;
+        return json({ page_count: 1, events: [] });
+      }
+      if (path.endsWith("/exercise_templates")) return json({ page_count: 1, exercise_templates: [] });
+      throw new Error(`unrouted ${path}`);
+    }) as typeof fetch;
+    const factory = makeServerFactory(file, "America/Chicago", { env: { HEVY_API_KEY: "test-key" }, envFile: join(dir, "no-such.env"), fetch: fn });
+    const [a, b] = await Promise.all([connectTo(factory()), connectTo(factory())]);
+
+    const first = a.callTool({ name: "sync_now", arguments: {} });
+    const second = b.callTool({ name: "sync_now", arguments: {} });
+    await vi.waitFor(() => expect(eventCalls).toHaveLength(1));
+    release();
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(r1.isError).toBeFalsy();
+    expect(eventCalls).toHaveLength(1);
+    expect(r2).toEqual(r1);
+  });
+
+  it("resolveDataFile defaults to data/hevy.json under the repo root", () => {
+    expect(resolveDataFile({})).toBe(join(ROOT, "data/hevy.json"));
+    expect(resolveDataFile({ HEVY_VIZ_DATA: "public/data/sample.json" })).toBe(SAMPLE);
+  });
 });

@@ -1,6 +1,6 @@
 # Sleep tab, part 2: how exercise lines up with sleep: design
 
-**Status:** proposed and approved 2026-12-01.
+**Status:** implemented in PR #29, merged 2026-12-01. Proposed and approved 2026-12-01.
 **Scope:** one PR, the second of two. Part 1 is `docs/sleep-tab-design.md` (implemented in PR #28). This is project 4 of the Apple Health projects, as reshaped by the owner on 2026-11-28.
 Choices are the author's unless marked as the owner's.
 
