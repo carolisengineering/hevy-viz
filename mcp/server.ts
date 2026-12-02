@@ -108,9 +108,22 @@ export interface ServerOptions {
   fetch?: typeof fetch; // default global fetch
 }
 
+/** HEVY_VIZ_DATA, or data/hevy.json, resolved against the repo root. */
+export function resolveDataFile(env: NodeJS.ProcessEnv): string {
+  return resolve(ROOT, env.HEVY_VIZ_DATA || DEFAULT_DATA);
+}
+
 /** The server with its seven tools, reading `file` (reloaded whenever it changes). */
 export function createServer(file: string, timeZone: string, options: ServerOptions = {}): McpServer {
-  const server = new McpServer({ name: "hevy-viz", version: "1.0.0" });
+  return makeServerFactory(file, timeZone, options)();
+}
+
+/**
+ * A function that builds servers reading `file`. Every server it returns shares one loaded-data
+ * cache and one `sync_now`, so many short-lived servers (one per HTTP request) don't reload the
+ * file each time or run overlapping syncs.
+ */
+export function makeServerFactory(file: string, timeZone: string, options: ServerOptions = {}): () => McpServer {
   let loaded: Loaded | undefined;
 
   /** Runs a handler against fresh data; ToolErrors become tool errors Claude can read. */
@@ -127,102 +140,6 @@ export function createServer(file: string, timeZone: string, options: ServerOpti
       }
     };
 
-  server.registerTool(
-    "find_exercises",
-    {
-      title: "Find exercises",
-      description: describe(
-        "Lists exercises from the training log, searched by title (plain case-insensitive substring), with sessions, last done and all-time best by the exercise's measure. Use it to find an exercise's id.",
-        timeZone,
-      ),
-      inputSchema: {
-        query: z.string().optional().describe("Text the title contains, like 'bench' or '(barbell)'."),
-        kind: z.enum(["weights", "bodyweight", "timed", "distance"]).optional().describe("Only exercises of this kind."),
-        sort: z.enum(["sessions", "recent", "az"]).optional().describe("Most sessions (default), most recent, or A–Z."),
-        limit: z.number().int().min(1).optional().describe("How many to list: 20 by default, 50 at most. `total` counts every match."),
-        ...unit,
-      },
-      annotations,
-    },
-    run(findExercises),
-  );
-
-  server.registerTool(
-    "exercise_progress",
-    {
-      title: "Exercise progress",
-      description: describe(
-        "How one exercise is going in a window: best ever, latest and change, PRs (judged against all time), sessions, breaks over 28 days, and a series of [period start, best value] pairs per week (per month past 104 weeks). Measures: Est. 1RM (Epley, working sets of 12 reps or fewer), heaviest set, most reps, longest time or longest distance, by exercise type.",
-        timeZone,
-      ),
-      inputSchema: { exercise: z.string().describe("Exercise id, or a title: exact match first, then a unique substring."), ...range, ...unit },
-      annotations,
-    },
-    run(exerciseProgress),
-  );
-
-  server.registerTool(
-    "main_lifts",
-    {
-      title: "Main lifts",
-      description: describe(
-        "Am I getting stronger? The overview's tracklist: the six estimated-1RM lifts trained on the most days in the window, each with its best set, change, latest Est. 1RM and whether it set a PR.",
-        timeZone,
-      ),
-      inputSchema: { ...range, ...unit },
-      annotations,
-    },
-    run(mainLifts),
-  );
-
-  server.registerTool(
-    "consistency",
-    {
-      title: "Consistency",
-      description: describe(
-        "Am I training consistently? Sessions this month against the monthly average, and for the window: sessions, training days, sessions per week, weeks trained, the longest run of rest days, and training time in minutes (the total, and the average per training day; workouts that overlap on a day count once). With series: true, also minutes and training days per week (per month past 104 weeks); the first and last periods can be partial.",
-        timeZone,
-      ),
-      inputSchema: {
-        ...range,
-        series: z.boolean().optional().describe("Add minutes and training days per week (per month past 104 weeks). Use it for questions about change over time."),
-      },
-      annotations,
-    },
-    run(consistency),
-  );
-
-  server.registerTool(
-    "balance",
-    {
-      title: "Balance",
-      description: describe(
-        "Am I training in balance? Working sets per week for the six main muscle groups (with the ones that are light flagged) and the ten busiest muscles, over the window. With series: true, also working sets per week for each of the six groups (per month past 104 weeks), as [period start, Legs, Back, Chest, Shoulders, Arms, Core]; the first and last periods can be partial.",
-        timeZone,
-      ),
-      inputSchema: {
-        ...range,
-        series: z.boolean().optional().describe("Add working sets per week for each main group (per month past 104 weeks). Use it for questions about change over time."),
-      },
-      annotations,
-    },
-    run(balance),
-  );
-
-  server.registerTool(
-    "recent_workouts",
-    {
-      title: "Recent workouts",
-      description: describe(
-        "The training log: workouts newest first, each with its length in minutes and each exercise's top set and whether it was an all-time record. With no window, the latest `limit` (default 5). With range or from/to, every workout in the window up to 40, and totalInWindow; a note says when the list was cut.",
-        timeZone,
-      ),
-      inputSchema: { ...range, limit: z.number().int().min(1).optional().describe("How many workouts: 5 by default without a window, 40 at most."), ...unit },
-      annotations,
-    },
-    run(recentWorkouts),
-  );
-
   const syncNow = makeSyncNow({
     file,
     timeZone,
@@ -235,26 +152,126 @@ export function createServer(file: string, timeZone: string, options: ServerOpti
     },
   });
 
-  server.registerTool(
-    "sync_now",
-    {
-      title: "Sync now",
-      description:
-        "Pulls new, edited and deleted workouts from Hevy into the synced data, then returns counts and a one-line summary (use the other tools for details). Call it when the user asks about something that may be after context.syncedAt (today's workout, \"this morning\", \"just now\") or asks to sync. Not for sample data (context.source \"sample\"): it can't sync that; to use real data, the user runs `npm run sync`. Don't call it on every question; once per conversation is enough unless the user says they've logged something since. It never changes anything in Hevy. It can't do a first or full sync: it says to run `npm run sync` instead.",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    },
-    async (extra): Promise<CallToolResult> => {
-      try {
-        const result = (await syncNow(extra.signal)) as unknown as Record<string, unknown>;
-        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
-      } catch (e) {
-        if (e instanceof ToolError) return text(e.message, true);
-        throw e;
-      }
-    },
-  );
+  return () => {
+    const server = new McpServer({ name: "hevy-viz", version: "1.0.0" });
 
-  return server;
+    server.registerTool(
+      "find_exercises",
+      {
+        title: "Find exercises",
+        description: describe(
+          "Lists exercises from the training log, searched by title (plain case-insensitive substring), with sessions, last done and all-time best by the exercise's measure. Use it to find an exercise's id.",
+          timeZone,
+        ),
+        inputSchema: {
+          query: z.string().optional().describe("Text the title contains, like 'bench' or '(barbell)'."),
+          kind: z.enum(["weights", "bodyweight", "timed", "distance"]).optional().describe("Only exercises of this kind."),
+          sort: z.enum(["sessions", "recent", "az"]).optional().describe("Most sessions (default), most recent, or A–Z."),
+          limit: z.number().int().min(1).optional().describe("How many to list: 20 by default, 50 at most. `total` counts every match."),
+          ...unit,
+        },
+        annotations,
+      },
+      run(findExercises),
+    );
+
+    server.registerTool(
+      "exercise_progress",
+      {
+        title: "Exercise progress",
+        description: describe(
+          "How one exercise is going in a window: best ever, latest and change, PRs (judged against all time), sessions, breaks over 28 days, and a series of [period start, best value] pairs per week (per month past 104 weeks). Measures: Est. 1RM (Epley, working sets of 12 reps or fewer), heaviest set, most reps, longest time or longest distance, by exercise type.",
+          timeZone,
+        ),
+        inputSchema: { exercise: z.string().describe("Exercise id, or a title: exact match first, then a unique substring."), ...range, ...unit },
+        annotations,
+      },
+      run(exerciseProgress),
+    );
+
+    server.registerTool(
+      "main_lifts",
+      {
+        title: "Main lifts",
+        description: describe(
+          "Am I getting stronger? The overview's tracklist: the six estimated-1RM lifts trained on the most days in the window, each with its best set, change, latest Est. 1RM and whether it set a PR.",
+          timeZone,
+        ),
+        inputSchema: { ...range, ...unit },
+        annotations,
+      },
+      run(mainLifts),
+    );
+
+    server.registerTool(
+      "consistency",
+      {
+        title: "Consistency",
+        description: describe(
+          "Am I training consistently? Sessions this month against the monthly average, and for the window: sessions, training days, sessions per week, weeks trained, the longest run of rest days, and training time in minutes (the total, and the average per training day; workouts that overlap on a day count once). With series: true, also minutes and training days per week (per month past 104 weeks); the first and last periods can be partial.",
+          timeZone,
+        ),
+        inputSchema: {
+          ...range,
+          series: z.boolean().optional().describe("Add minutes and training days per week (per month past 104 weeks). Use it for questions about change over time."),
+        },
+        annotations,
+      },
+      run(consistency),
+    );
+
+    server.registerTool(
+      "balance",
+      {
+        title: "Balance",
+        description: describe(
+          "Am I training in balance? Working sets per week for the six main muscle groups (with the ones that are light flagged) and the ten busiest muscles, over the window. With series: true, also working sets per week for each of the six groups (per month past 104 weeks), as [period start, Legs, Back, Chest, Shoulders, Arms, Core]; the first and last periods can be partial.",
+          timeZone,
+        ),
+        inputSchema: {
+          ...range,
+          series: z.boolean().optional().describe("Add working sets per week for each main group (per month past 104 weeks). Use it for questions about change over time."),
+        },
+        annotations,
+      },
+      run(balance),
+    );
+
+    server.registerTool(
+      "recent_workouts",
+      {
+        title: "Recent workouts",
+        description: describe(
+          "The training log: workouts newest first, each with its length in minutes and each exercise's top set and whether it was an all-time record. With no window, the latest `limit` (default 5). With range or from/to, every workout in the window up to 40, and totalInWindow; a note says when the list was cut.",
+          timeZone,
+        ),
+        inputSchema: { ...range, limit: z.number().int().min(1).optional().describe("How many workouts: 5 by default without a window, 40 at most."), ...unit },
+        annotations,
+      },
+      run(recentWorkouts),
+    );
+
+    server.registerTool(
+      "sync_now",
+      {
+        title: "Sync now",
+        description:
+          "Pulls new, edited and deleted workouts from Hevy into the synced data, then returns counts and a one-line summary (use the other tools for details). Call it when the user asks about something that may be after context.syncedAt (today's workout, \"this morning\", \"just now\") or asks to sync. Not for sample data (context.source \"sample\"): it can't sync that; to use real data, the user runs `npm run sync`. Don't call it on every question; once per conversation is enough unless the user says they've logged something since. It never changes anything in Hevy. It can't do a first or full sync: it says to run `npm run sync` instead.",
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async (extra): Promise<CallToolResult> => {
+        try {
+          const result = (await syncNow(extra.signal)) as unknown as Record<string, unknown>;
+          return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+        } catch (e) {
+          if (e instanceof ToolError) return text(e.message, true);
+          throw e;
+        }
+      },
+    );
+
+    return server;
+  };
 }
 
 async function main(): Promise<void> {
@@ -265,7 +282,7 @@ async function main(): Promise<void> {
     console.error((e as Error).message);
     process.exit(1);
   }
-  const file = resolve(ROOT, process.env.HEVY_VIZ_DATA || DEFAULT_DATA);
+  const file = resolveDataFile(process.env);
   await createServer(file, timeZone).connect(new StdioServerTransport());
   console.error(`hevy-viz MCP server: ${shown(file)}, ${timeZone}`);
 }
