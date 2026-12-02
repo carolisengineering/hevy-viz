@@ -1,4 +1,5 @@
 // The hevy-viz MCP server: answers questions about the synced Hevy data over stdio.
+// Also served over HTTP by mcp/http.ts, for `npm run connect` and `npm run mcp:http`.
 // The data is read locally from data/hevy.json (or HEVY_VIZ_DATA). Only `sync_now` reads
 // HEVY_API_KEY and calls Hevy, and only when it is called. stdout is the protocol
 // channel, so diagnostics go to stderr.

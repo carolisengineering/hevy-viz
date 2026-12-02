@@ -15,6 +15,7 @@
     "health": "tsx scripts/import-health.ts",
     "sample": "tsx scripts/generate-sample.ts",
     "mcp": "tsx mcp/server.ts",
+    "mcp:http": "tsx mcp/http-server.ts",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },
