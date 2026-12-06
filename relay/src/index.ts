@@ -1,8 +1,6 @@
-import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env.ts";
 
-// Placeholders until the real class lands in user-relay.ts.
-export class UserRelay extends DurableObject<Env> {}
+export { UserRelay } from "./user-relay.ts";
 export { Gate } from "./gate.ts";
 
 export default {
