@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { CONNECTOR_VERSION, type Hello, parseRelayMessage } from "../src/protocol.ts";
+import { CONNECTOR_VERSION, type ForwardedRequest, type Hello, parseRelayMessage } from "../src/protocol.ts";
 
 export const HELLO_FIXTURE: Hello = {
   type: "hello",
@@ -67,4 +67,43 @@ export async function openComputer(sub: string, token: string): Promise<Computer
     ws.addEventListener("close", (event) => resolve({ code: event.code }));
   });
   return { ws, received, closed };
+}
+
+export interface ComputerAnswer {
+  // Defaults to true. Set false to stay silent, as a hung connector would.
+  ack?: boolean;
+  // Omit to acknowledge without ever answering.
+  response?: { status?: number; headers?: Record<string, string>; body: string };
+}
+
+// Makes a connected computer behave: for each forwarded request, `decide` says
+// whether to ack and what to answer. Returns the requests it saw.
+export function answerRequests(
+  computer: Computer,
+  decide: (request: ForwardedRequest) => ComputerAnswer,
+): ForwardedRequest[] {
+  const seen: ForwardedRequest[] = [];
+  computer.ws.addEventListener("message", (event) => {
+    const request = parseRelayMessage(String(event.data));
+    if (request?.type !== "request") return;
+    seen.push(request);
+    const answer = decide(request);
+    if (answer.ack !== false) computer.ws.send(JSON.stringify({ type: "ack", id: request.id }));
+    if (answer.response) {
+      const { status = 200, headers = { "content-type": "application/json" }, body } = answer.response;
+      computer.ws.send(JSON.stringify({ type: "response", id: request.id, status, headers, body }));
+    }
+  });
+  return seen;
+}
+
+export const rpc = (method: string, id: number | undefined, params?: unknown): string =>
+  JSON.stringify({ jsonrpc: "2.0", ...(id === undefined ? {} : { id }), method, params });
+
+export async function waitFor(condition: () => boolean, ms = 2000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for condition");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 }

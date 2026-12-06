@@ -1,10 +1,27 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env.ts";
-import { CLOSE, CONNECTOR_VERSION, type Hello, parseConnectorMessage, type Ready } from "./protocol.ts";
+import { type Peeked, peek, type Reason, relayReply, type RelayResponse } from "./jsonrpc.ts";
+import {
+  CLOSE,
+  CONNECTOR_VERSION,
+  FORWARDED_HEADERS,
+  type ForwardedRequest,
+  type ForwardedResponse,
+  type Hello,
+  parseConnectorMessage,
+  type Ready,
+} from "./protocol.ts";
 import { newConnectorToken, sameHex, sha256Hex } from "./token.ts";
 
 const HOUR_MS = 3_600_000;
 const MAX_REPLACEMENTS_PER_HOUR = 10;
+const MINUTE_MS = 60_000;
+const MAX_IN_FLIGHT = 4;
+const MAX_PER_DAY = 500;
+const MAX_PER_MINUTE = 30;
+const MAX_RESPONSE_CHARS = 524_288;
+// WebSocket "internal error": the computer accepted the socket but never answered.
+const CLOSE_UNRESPONSIVE = 1011;
 
 interface Account {
   sub: string;
@@ -26,6 +43,29 @@ interface Attachment {
   closed?: boolean;
 }
 
+// Request counts: `day` is the UTC date, `minute` is floor(ms / 60 000).
+interface Counters {
+  day: string;
+  dayCount: number;
+  minute: number;
+  minuteCount: number;
+}
+
+export interface McpTimeouts {
+  ackMs: number;
+  responseMs: number;
+}
+
+// A request waiting for its computer. Lives only in memory: while one is
+// pending the object has an RPC in progress, so it can't hibernate.
+interface Pending {
+  ws: WebSocket;
+  // Ends the request with the computer's answer, or with the relay's own reply for a reason.
+  settle: (outcome: RelayResponse | Reason) => void;
+  ackTimer?: ReturnType<typeof setTimeout>;
+  responseTimer?: ReturnType<typeof setTimeout>;
+}
+
 export interface Status {
   linked: boolean;
   connected: boolean;
@@ -37,6 +77,13 @@ export interface Status {
 // here is kept in memory across calls (the object may hibernate between any two
 // of them), and tokens, hellos and bodies are never logged.
 export class UserRelay extends DurableObject<Env> {
+  private pending = new Map<string, Pending>();
+  // Admitted requests not yet settled. Counts from admission, before the entry is in `pending`.
+  private inFlight = 0;
+  // Admission (limit checks plus counting) runs one request at a time, so two
+  // concurrent calls can't both pass a limit while one waits on storage.
+  private admission: Promise<unknown> = Promise.resolve();
+
   async link(sub: string, email: string): Promise<string> {
     const { token, hash } = await newConnectorToken(this.ctx.id.toString());
     await this.ctx.storage.put<Account>("account", { sub, email, tokenHash: hash, linkedAt: Date.now() });
@@ -94,19 +141,78 @@ export class UserRelay extends DurableObject<Env> {
         ws.send(JSON.stringify({ type: "ready", email: account.email } satisfies Ready));
         return;
       }
-      case "ack":
+      case "ack": {
+        const entry = this.pending.get(parsed.id);
+        if (entry?.ackTimer) {
+          clearTimeout(entry.ackTimer);
+          entry.ackTimer = undefined;
+        }
+        return;
+      }
       case "response":
-        // Task 6: route to the pending-request map.
+        this.pending.get(parsed.id)?.settle(this.answerFrom(parsed));
         return;
     }
   }
 
-  async webSocketClose(): Promise<void> {
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    this.failPending(ws);
     await this.touch();
   }
 
-  async webSocketError(): Promise<void> {
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.failPending(ws);
     await this.touch();
+  }
+
+  // Forwards one MCP request to the connected computer and returns its answer,
+  // or the relay's own reply when the computer can't give one.
+  async handleMcp(
+    input: { headers: Record<string, string>; body: string },
+    now: number = Date.now(),
+    timeouts: McpTimeouts = { ackMs: 5_000, responseMs: 150_000 },
+  ): Promise<RelayResponse> {
+    const peeked = peek(input.body);
+    const ws = this.readySocket();
+    if (!ws) return this.reply(peeked, "offline");
+
+    const admitted = this.admission.then(() => this.admit(now));
+    this.admission = admitted.catch(() => undefined);
+    const refusal = await admitted;
+    if (refusal) return this.reply(peeked, refusal);
+
+    const id = crypto.randomUUID();
+    const headers: Record<string, string> = {};
+    for (const name of FORWARDED_HEADERS) {
+      const value = input.headers[name];
+      if (value !== undefined) headers[name] = value;
+    }
+    return new Promise<RelayResponse>((resolve) => {
+      const entry: Pending = {
+        ws,
+        settle: (outcome) => {
+          // Only the first outcome counts; clearing every timer lets the object sleep.
+          if (!this.pending.delete(id)) return;
+          this.inFlight--;
+          clearTimeout(entry.ackTimer);
+          clearTimeout(entry.responseTimer);
+          resolve(typeof outcome === "string" ? this.reply(peeked, outcome) : Promise.resolve(outcome));
+        },
+      };
+      this.pending.set(id, entry);
+      const offline = () => entry.settle("offline");
+      try {
+        ws.send(JSON.stringify({ type: "request", id, headers, body: input.body } satisfies ForwardedRequest));
+      } catch {
+        offline();
+        return;
+      }
+      entry.ackTimer = setTimeout(() => {
+        // The computer is unresponsive: drop it so later requests don't pick it.
+        this.dropSocket(ws);
+      }, timeouts.ackMs);
+      entry.responseTimer = setTimeout(offline, timeouts.responseMs);
+    });
   }
 
   async status(): Promise<Status> {
@@ -156,6 +262,67 @@ export class UserRelay extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       ws.serializeAttachment({ ready: false, closed: true } satisfies Attachment);
       ws.close(code, reason);
+      this.failPending(ws);
+    }
+  }
+
+  private readySocket(): WebSocket | undefined {
+    return this.ctx.getWebSockets().find((ws) => {
+      const state = ws.deserializeAttachment() as Attachment | null;
+      return Boolean(state?.ready) && !state?.closed;
+    });
+  }
+
+  // Checks the limits in order and counts the request, atomically with respect
+  // to other calls (see `admission`). Returns the reason to refuse, or null.
+  private async admit(now: number): Promise<Reason | null> {
+    if (this.inFlight >= MAX_IN_FLIGHT) return "busy";
+    const day = new Date(now).toISOString().slice(0, 10);
+    const minute = Math.floor(now / MINUTE_MS);
+    const stored = await this.ctx.storage.get<Counters>("counters");
+    const dayCount = stored?.day === day ? stored.dayCount : 0;
+    const minuteCount = stored?.minute === minute ? stored.minuteCount : 0;
+    if (dayCount >= MAX_PER_DAY) return "daily";
+    if (minuteCount >= MAX_PER_MINUTE) return "burst";
+    await this.ctx.storage.put<Counters>("counters", {
+      day,
+      dayCount: dayCount + 1,
+      minute,
+      minuteCount: minuteCount + 1,
+    });
+    this.inFlight++;
+    return null;
+  }
+
+  private async reply(peeked: Peeked, reason: Reason): Promise<RelayResponse> {
+    const hello = (await this.ctx.storage.get<Omit<Hello, "type">>("hello")) ?? null;
+    return relayReply(peeked, reason, hello);
+  }
+
+  // What to pass on for the computer's answer. An answer that is too large, or
+  // whose status a Response would reject, becomes one of the relay's own replies.
+  private answerFrom({ status, headers, body }: ForwardedResponse): RelayResponse | Reason {
+    if (body.length > MAX_RESPONSE_CHARS) return "tooLarge";
+    if (!Number.isInteger(status) || status < 200 || status > 599) return "offline";
+    const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === "content-type")?.[1];
+    return { status, headers: contentType === undefined ? {} : { "content-type": contentType }, body };
+  }
+
+  // Marks the socket closed first so no later request picks it, then closes it.
+  private dropSocket(ws: WebSocket): void {
+    ws.serializeAttachment({ ready: false, closed: true } satisfies Attachment);
+    try {
+      ws.close(CLOSE_UNRESPONSIVE, "unresponsive");
+    } catch {
+      // Already closing.
+    }
+    this.failPending(ws);
+  }
+
+  // Every request waiting on this socket gets the offline reply.
+  private failPending(ws: WebSocket): void {
+    for (const entry of this.pending.values()) {
+      if (entry.ws === ws) entry.settle("offline");
     }
   }
 
