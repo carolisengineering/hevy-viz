@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 // Placeholder until the relay is deployed.
-export const DEFAULT_RELAY = "https://hevy-viz-relay.example.workers.dev";
+export const DEFAULT_RELAY = "https://hevy-viz-relay.offhours.workers.dev";
 export const TOKEN_FILE = `${ROOT}data/relay-token.json`;
 
 const POLL_MS = 5000;

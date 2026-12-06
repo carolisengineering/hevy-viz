@@ -72,6 +72,9 @@ describe("relayUrl", () => {
     expect(relayUrl({}, null)).toBe(DEFAULT_RELAY);
     expect(relayUrl({ HEVY_VIZ_RELAY: "" }, LINK)).toBe(RELAY);
   });
+  it("defaults to the deployed relay", () => {
+    expect(DEFAULT_RELAY).toBe("https://hevy-viz-relay.offhours.workers.dev");
+  });
 });
 
 describe("linkComputer", () => {

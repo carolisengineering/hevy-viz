@@ -5,7 +5,7 @@
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": true,
   "preview_urls": false,
-  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "filled-in-task-11" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "f3e16f0ea3a0466b965b509a23f29d2c" }],
   "durable_objects": {
     "bindings": [
       { "name": "USER_RELAY", "class_name": "UserRelay" },
@@ -13,6 +13,6 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserRelay", "Gate"] }],
-  "vars": { "RELAY_ORIGIN": "https://relay.example.workers.dev" },
+  "vars": { "RELAY_ORIGIN": "https://hevy-viz-relay.offhours.workers.dev" },
   "observability": { "enabled": true, "logs": { "invocation_logs": false } }
 }
