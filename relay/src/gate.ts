@@ -106,6 +106,11 @@ export class Gate extends DurableObject<Env> {
     return result.rowsWritten > 0 ? "approved" : "unknown";
   }
 
+  // Drops every code approved for this account, so deleting it can't be undone by a poll.
+  async forget(sub: string): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM codes WHERE sub = ?", sub);
+  }
+
   async poll(deviceCode: string, now = Date.now()): Promise<PollResult> {
     const deviceHash = await sha256Hex(deviceCode);
     this.sweep(now);

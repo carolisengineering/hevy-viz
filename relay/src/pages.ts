@@ -61,3 +61,19 @@ ${body}
 export function notFoundPage(): Response {
   return page("Not found", `<h1>Not found</h1>\n<p><a href="/">Go to the start page</a></p>`, { status: 404 });
 }
+
+// A form post that needs a session and has none. At the consent page's Allow
+// button (no `signInNext`) the user must restart from the chatbot; elsewhere
+// they can sign in again and land back on `signInNext`.
+export function signInExpiredPage(signInNext?: string): Response {
+  const body = signInNext
+    ? `<h1>Your sign-in expired</h1>
+<p><a href="${escapeHtml(`/auth/google/start?next=${encodeURIComponent(signInNext)}`)}">Sign in again</a></p>`
+    : `<h1>Your sign-in expired</h1>
+<p>Start connecting again from your chatbot.</p>`;
+  return page("Sign-in expired", body, { status: 401 });
+}
+
+export function forbiddenPage(): Response {
+  return page("Not allowed", `<h1>Not allowed</h1>\n<p><a href="/">Go to the start page</a></p>`, { status: 403 });
+}

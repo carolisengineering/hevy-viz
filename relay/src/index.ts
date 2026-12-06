@@ -1,5 +1,7 @@
 import { OAuthProvider, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
+import { deleteAccount, deletePage, privacyPage, startPage, unlink } from "./account.ts";
 import { authorize, googleCallback, googleStart } from "./auth.ts";
+import { linkPage, linkPoll, linkStart, linkSubmit } from "./link.ts";
 import type { Env } from "./env.ts";
 import { mcpHandler } from "./mcp-route.ts";
 import { notFoundPage } from "./pages.ts";
@@ -56,6 +58,24 @@ export async function route(request: Request, env: Env, _ctx: ExecutionContext):
       return connector(request, env);
     case "POST /connector/unlink":
       return connectorUnlink(request, env);
+    case "POST /link/start":
+      return linkStart(request, env);
+    case "POST /link/poll":
+      return linkPoll(request, env);
+    case "GET /link":
+      return linkPage(request, env);
+    case "POST /link":
+      return linkSubmit(request, env);
+    case "GET /":
+      return startPage(request, env);
+    case "GET /privacy":
+      return privacyPage();
+    case "POST /account/unlink":
+      return unlink(request, env);
+    case "GET /account/delete":
+      return deletePage(request, env);
+    case "POST /account/delete":
+      return deleteAccount(request, env);
     default:
       return notFoundPage();
   }

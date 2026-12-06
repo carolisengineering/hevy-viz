@@ -10,7 +10,7 @@ import {
 } from "./cookies.ts";
 import type { Env, Props } from "./env.ts";
 import { exchangeGoogleCode, googleAuthUrl, pkcePair } from "./google.ts";
-import { escapeHtml, page } from "./pages.ts";
+import { escapeHtml, page, signInExpiredPage } from "./pages.ts";
 import { toBase64Url } from "./token.ts";
 
 const GOOGLE_FLOW_MS = 600_000;
@@ -45,7 +45,7 @@ export function safeNext(next: string | null): string {
   return next;
 }
 
-function redirect(location: string, headers: HeadersInit = {}): Response {
+export function redirect(location: string, headers: HeadersInit = {}): Response {
   const result = new Headers(headers);
   result.set("Location", location);
   result.set("Cache-Control", "no-store");
@@ -130,10 +130,16 @@ function consentPage(
 }
 
 function errorPage(status: number, message: string): Response {
-  const body = `<h1>This app can't connect right now.</h1>
+  const body = `<h1>This app can't connect right now</h1>
 <p>${escapeHtml(message)}</p>
 <p>Start connecting again from your chatbot.</p>`;
   return page("Can't connect", body, { status });
+}
+
+function switchedAccountsPage(): Response {
+  const body = `<h1>This app can't connect right now</h1>
+<p>You switched Google accounts. Start connecting again from your chatbot.</p>`;
+  return page("Can't connect", body, { status: 400 });
 }
 
 // The library's error table (docs/consent-page.md): redirect only when the
@@ -191,11 +197,11 @@ export async function authorize(request: Request, env: Env): Promise<Response> {
       const denied = await oauth.denyConsent(request, handle);
       return new Response(null, { status: 302, headers: denied.headers });
     }
-    if (!session) return errorPage(401, "Your sign-in expired.");
+    if (!session) return signInExpiredPage();
     // The page named the account signed in when it was shown. If that has
     // changed since, refuse before the handle is used up. Deny needs no check:
     // it grants nothing to anyone.
-    if (form.get("sub") !== session.sub) return errorPage(400, "You switched Google accounts.");
+    if (form.get("sub") !== session.sub) return switchedAccountsPage();
     const approved = await oauth.approveConsent(request, handle);
     const props: Props = { sub: session.sub, email: session.email };
     const { redirectTo } = await oauth.completeAuthorization({

@@ -224,7 +224,7 @@ describe("/authorize", () => {
     const switched = await worker(consentForm(asB, { handle, sub: a, decision: "approve" }));
     expect(switched.status).toBe(400);
     expect(switched.headers.get("Location")).toBeNull();
-    expect(await switched.text()).toContain("You switched Google accounts.");
+    expect(await switched.text()).toContain("You switched Google accounts. Start connecting again from your chatbot.");
     const oauth = getOAuthApi(providerOptions(ORIGIN), env);
     expect((await oauth.listUserGrants(a)).items).toEqual([]);
     expect((await oauth.listUserGrants(b)).items).toEqual([]);
@@ -255,6 +255,18 @@ describe("/authorize", () => {
     const response = await worker(consentForm(withoutSession, { handle, decision: "approve" }));
     expect(response.status).toBe(401);
     expect(response.headers.get("Location")).toBeNull();
+    const html = await response.text();
+    expect(html).toContain("<h1>Your sign-in expired</h1>");
+    expect(html).toContain("Start connecting again from your chatbot.");
+    expect(html).not.toContain("can&#39;t connect");
+  });
+
+  it("shows the not-found page with a link to the start page", async () => {
+    const response = await get("/no-such-page");
+    expect(response.status).toBe(404);
+    const html = await response.text();
+    expect(html).toContain("<h1>Not found</h1>");
+    expect(html).toContain('href="/"');
   });
 
   it("issues a token whose props carry sub and email", async () => {
