@@ -25,7 +25,7 @@ A small local [MCP](https://modelcontextprotocol.io) server lets Claude (in Clau
 
 - Writing to Hevy: creating or editing workouts or routines.
 - Live Hevy API calls, or syncing from inside the server. `npm run sync` stays the way data gets in.
-- Remote hosting, HTTP transport, accounts or multiple users.
+- Remote hosting, HTTP transport, accounts or multiple users. (Superseded 2026-11-28 by `docs/remote-relay-design.md`.)
 - Apple Health data. That's a separate design.
 - MCP resources and prompts. Tools only.
 

@@ -32,6 +32,7 @@ Hevy's own charts are limited by time window and focus on one exercise at a time
 
 - Data comes from `npm run sync` (Hevy public API, needs Hevy Pro) into `data/hevy.json`, read by a local dev server. It is a snapshot, refreshed when the owner runs sync.
 - Everyday activity and sleep come from a manual Apple Health export, imported with `npm run health` into `data/health.json`. It is current to the last import, and is read the same way as the Hevy file.
+- Hosted chatbots reach the MCP server through a relay on Cloudflare while `npm run connect` runs on the owner's computer; the data stays there.
 - The public demo uses `public/data/sample.json` and made-up health data in `public/data/sample-health.json`, fixed snapshots ending 2026-11-13.
 
 ## Capabilities and Constraints
