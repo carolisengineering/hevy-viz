@@ -1,6 +1,6 @@
 # Remote relay (MCP from hosted chatbots): design
 
-**Status:** proposed 2026-11-28. Approved 2026-11-28. PR 1 (#30) built the connector-ready server. PR 2 built the relay and `npm run connect`, and deployed the relay on 2026-12-06. See "As built" for where the build departs from this design.
+**Status:** proposed 2026-11-28. Approved 2026-11-28. PR 1 (#30) built the connector-ready server. PR 2 (#31) built the relay and `npm run connect`, and deployed the relay on 2026-12-06. PR 3 (#32) added the user docs. See "As built" for where the build departs from this design.
 **Scope:** a project, probably two or three PRs (see "Build order").
 Choices are the author's unless marked as the owner's.
 

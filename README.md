@@ -152,7 +152,38 @@ Every tool that looks at a period takes `90d`, `1y` (the default) or `all`, or y
 - **Other data:** `HEVY_VIZ_DATA` points the server at another file. For example, `HEVY_VIZ_DATA=public/data/sample.json` tries it on the sample. The server never falls back to the sample on its own.
 - **Hevy is never changed:** `sync_now` rewrites the data file the server reads, but nothing in Hevy. Only `sync_now` reads the key (from the `HEVY_API_KEY` environment variable or `.env`) and talks to Hevy, and only to fetch your workouts.
 - **Asking first:** when Claude Code runs in this folder, it asks before each sync (the committed `.claude/settings.json` has the rule). In the desktop app, approval follows that app's own tool settings.
-- **Privacy:** the server runs on your machine and makes network calls only to Hevy, only through `sync_now`. Whatever it returns becomes part of your conversation with Claude and is sent to Anthropic like anything else you type. Answers are kept small, with summaries and short lists rather than raw workouts, but asking for a month of workouts sends a month of workouts.
+- **Privacy:** the stdio server runs on your machine and makes network calls only to Hevy, only through `sync_now`. `npm run connect` also talks to the relay, which passes questions and answers through in transit and stores only what its [privacy page](https://hevy-viz-relay.offhours.workers.dev/privacy) lists (see [Use it from claude.ai](#use-it-from-claudeai-or-your-phone)). Whatever the server returns becomes part of your conversation with Claude and is sent to Anthropic like anything else you type. Answers are kept small, with summaries and short lists rather than raw workouts, but asking for a month of workouts sends a month of workouts.
+
+## Use it from claude.ai (or your phone)
+
+Hosted chatbots such as claude.ai on the web and phone can't reach a process on your computer, so a small relay on Cloudflare passes their questions to your computer and the answers back. Your computer still computes every answer from its own `data/hevy.json`.
+
+1. Clone the repo and run `npm install`.
+2. Run `npm run sync` (see [Use your own data](#use-your-own-data)).
+3. Run `npm run connect`. It prints a code and a link page (`https://hevy-viz-relay.offhours.workers.dev/link`). Open the page, sign in with Google and enter the code. The computer is linked once; later runs reconnect on their own.
+4. In the chatbot, add a custom connector with the URL `https://hevy-viz-relay.offhours.workers.dev/mcp` and sign in with the same Google account.
+
+### Things to know about the relay
+
+- **The computer must be awake with `npm run connect` running.** Otherwise the chatbot gets a short "computer offline" reply. It reconnects with backoff after a sleep or a network change. Ctrl+C stops it.
+- **Asking first:** whether `sync_now` asks for approval follows the chatbot's own tool settings.
+- **Relay address:** `npm run connect` uses the live relay. Set `HEVY_VIZ_RELAY` to use another one, for example your own deploy (see [`relay/README.md`](relay/README.md)).
+- **Unlinking:** `npm run connect -- --unlink` unlinks this computer. The relay's start page (the relay address, signed in) also has Unlink computer, Delete account and Sign out.
+- **Privacy:** see the Privacy note above and the relay's [privacy page](https://hevy-viz-relay.offhours.workers.dev/privacy).
+
+### Exit codes
+
+If you run `npm run connect` under a service manager, these tell it whether to restart:
+
+| Code | Meaning |
+|---|---|
+| 0 | Ctrl+C, or `--unlink` |
+| 30 | Unlinked (from the relay's page, or the account was deleted). Link again with `npm run connect` |
+| 31 | Replaced: another computer or another run took over the link |
+| 32 | Outdated: update hevy-viz |
+| 1 | Anything else |
+
+Don't restart on 30, 31 or 32. For systemd, set `RestartPreventExitStatus=30 31 32`.
 
 ## Architecture
 
@@ -188,6 +219,12 @@ scripts/generate-sample.ts  Seeded, realistic demo data (Hevy and health)
 mcp/tools.ts                MCP tool handlers over src/core: no SDK, no I/O
 mcp/sync-tool.ts            The `sync_now` tool: pulls new, edited and deleted workouts from Hevy
 mcp/server.ts               MCP server: stdio, tool registration, `sync_now`, loading and reloading data/hevy.json
+mcp/http.ts                 The MCP server over stateless HTTP on web Request and Response, shared by the two below
+mcp/http-server.ts          `npm run mcp:http`: the same server on 127.0.0.1 for development
+mcp/relay-link.ts           Links this computer to the relay (device code) and keeps the token in data/relay-token.json
+mcp/relay-connection.ts     The outbound WebSocket to the relay: answers forwarded requests, reconnects, exit codes
+mcp/connect.ts              `npm run connect`: link if needed, then stay connected
+relay/                      The Cloudflare relay (Worker): sign-in, OAuth for chatbots, forwarding; see relay/README.md
 ```
 
 **How data flows**
@@ -202,7 +239,7 @@ mcp/server.ts               MCP server: stdio, tool registration, `sync_now`, lo
 - `src/core` has no browser or Node dependencies, so the dashboard and the MCP server share it.
 - A day is a `YYYY-MM-DD` string in the viewer's time zone. Core functions take the time zone as a parameter instead of assuming one.
 - Date ranges end today. The sample is a fixed snapshot, so its ranges end on its last workout day. The Activity and Sleep tabs' ranges end on the Apple Health export date when that is earlier (or always, for an imported export beside the Hevy sample).
-- Personal data stays on your machine: `data/` is git-ignored, only the dev server serves it, and `npm run build` fails if `hevy.json` or `health.json` turns up in `public/`.
+- Personal data stays on your machine: `data/` is git-ignored, only the dev server serves it, and `npm run build` fails if `hevy.json` or `health.json` turns up in `public/`. The MCP server and `npm run connect` also read `data/`; while `npm run connect` runs, answers pass through the relay in transit without being stored.
 
 ## Scripts
 
@@ -217,6 +254,8 @@ mcp/server.ts               MCP server: stdio, tool registration, `sync_now`, lo
 | `npm run health -- <export.zip>` | Turn an Apple Health export into `data/health.json` |
 | `npm run sample` | Regenerate sample data (Hevy and health) |
 | `npm run mcp` | Start the MCP server by hand, to check it starts (Claude Code starts it itself) |
+| `npm run mcp:http` | Serve the MCP server at `http://127.0.0.1:3333/mcp`, for development |
+| `npm run connect` | Link this computer to the relay and keep it connected for hosted chatbots (`-- --unlink` to unlink) |
 
 The browser tests need Playwright's Chromium once: `npx playwright install --only-shell chromium`. Each test serves its own data, so your own `data/hevy.json` (synced) and `data/health.json` (imported) never affect the results.
 
