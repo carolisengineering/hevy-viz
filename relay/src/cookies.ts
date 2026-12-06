@@ -1,4 +1,5 @@
 import type { Env } from "./env.ts";
+import { toBase64Url } from "./token.ts";
 
 export const SESSION_COOKIE = "__Host-hv-session";
 export const GOOGLE_COOKIE = "__Host-hv-google";
@@ -10,13 +11,6 @@ export interface Session {
 }
 
 const encoder = new TextEncoder();
-
-function toBase64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
 
 function fromBase64Url(text: string): Uint8Array | null {
   if (!/^[A-Za-z0-9_-]*$/.test(text)) return null;
