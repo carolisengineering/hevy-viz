@@ -101,3 +101,11 @@ export function relayReply(peeked: Peeked, reason: Reason, hello: Omit<Hello, "t
   }
   return rpcError(peeked.id, SENTENCES[reason]);
 }
+
+// The Worker's own reply when the user's object can't answer. The computer may
+// well be linked, so tools/list says it isn't connected rather than "link it first";
+// initialize still gets the built-in defaults.
+export function unreachableReply(peeked: Peeked): RelayResponse {
+  if (peeked.kind === "request" && peeked.method === "tools/list") return rpcError(peeked.id, SENTENCES.offline);
+  return relayReply(peeked, "offline", null);
+}

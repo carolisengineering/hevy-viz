@@ -1,12 +1,14 @@
 import { getOAuthApi } from "@cloudflare/workers-oauth-provider";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { safeNext } from "../src/auth.ts";
+import { authorize, safeNext } from "../src/auth.ts";
 import { GOOGLE_COOKIE, readSession, SESSION_COOKIE, signValue } from "../src/cookies.ts";
+import type { Env } from "../src/env.ts";
 import { providerOptions } from "../src/index.ts";
 import {
   accessToken,
   authorizeUrl,
+  CLIENT_REDIRECT,
   consentForm,
   createClient,
   idToken,
@@ -15,6 +17,7 @@ import {
   pkce,
   sessionCookie,
   setCookies,
+  userStub,
   validClaims,
   worker,
 } from "./helpers.ts";
@@ -279,6 +282,59 @@ describe("/authorize", () => {
     expect((await oauth.unwrapToken(tokenA))?.grant.props).toEqual({ sub: a, email: "a@example.com" });
     expect((await oauth.unwrapToken(tokenB))?.grant.props).toEqual({ sub: b, email: "b@example.com" });
     expect((await oauth.unwrapToken(tokenA))?.userId).toBe(a);
+  });
+});
+
+describe("the consent-page throttle", () => {
+  // The OAuth library, faked: records each call, since each one can lead to a KV read or write.
+  function throttleEnv() {
+    const calls: string[] = [];
+    const details = {
+      clientName: "Test client",
+      redirectHost: "client.test",
+      redirectIsLoopback: false,
+      redirectUri: CLIENT_REDIRECT,
+    };
+    const fake = {
+      parseAuthRequest: async () => (calls.push("parseAuthRequest"), { redirectUri: CLIENT_REDIRECT }),
+      describeConsent: async () => (calls.push("describeConsent"), details),
+      beginConsent: async () => (calls.push("beginConsent"), { handle: "handle", headers: new Headers() }),
+    };
+    return { calls, env: { ...env, OAUTH_PROVIDER: fake as unknown as Env["OAUTH_PROVIDER"] } };
+  }
+
+  it("refuses the 31st consent page in a clock hour before any KV write, and allows the next hour", async () => {
+    const sub = crypto.randomUUID();
+    const cookie = await sessionCookie(sub, "sam@example.com");
+    const { calls, env: fakeEnv } = throttleEnv();
+    const load = (at: number) =>
+      authorize(new Request(authorizeUrl("client", "challenge"), { headers: { Cookie: cookie } }), fakeEnv, at);
+    const hour = Date.UTC(2026, 11, 6, 10);
+    for (let i = 0; i < 30; i++) expect((await load(hour + i * 60_000)).status).toBe(200);
+    expect(calls.filter((c) => c === "beginConsent")).toHaveLength(30);
+
+    calls.length = 0;
+    const refused = await load(hour + 3_599_999);
+    expect(refused.status).toBe(429);
+    expect(calls).toEqual([]);
+    expect(refused.headers.get("Content-Security-Policy")).toBe(CSP);
+    expect(refused.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const html = await refused.text();
+    expect(html).toContain("<h1>Too many attempts</h1>");
+    expect(html).toContain("Try again in an hour.");
+
+    expect((await load(hour + 3_600_000)).status).toBe(200);
+    expect(calls).toEqual(["parseAuthRequest", "describeConsent", "beginConsent"]);
+  });
+
+  it("counts each account on its own, and forgets the count when the account is deleted", async () => {
+    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+    const now = Date.UTC(2026, 11, 6, 10, 30);
+    for (let i = 0; i < 30; i++) expect(await userStub(a).consentAllowed(now)).toBe(true);
+    expect(await userStub(a).consentAllowed(now)).toBe(false);
+    expect(await userStub(b).consentAllowed(now)).toBe(true);
+    await userStub(a).deleteAccount();
+    expect(await userStub(a).consentAllowed(now)).toBe(true);
   });
 });
 

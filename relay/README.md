@@ -25,6 +25,15 @@ npm run check     # type check
 npm run dev       # wrangler dev, on a local copy of storage
 ```
 
+`npm run dev` needs a `relay/.dev.vars` file with test values for the secrets and a local origin. The file is gitignored. For example:
+
+```
+GOOGLE_CLIENT_ID=test-client-id
+GOOGLE_CLIENT_SECRET=test-client-secret
+COOKIE_SECRET=any-test-value-of-at-least-32-characters
+RELAY_ORIGIN=http://localhost:8787
+```
+
 When `wrangler dev` asks whether to use the remote resource, answer **No**. Local development should never touch the live relay's data.
 
 ## Deploy (once, by the owner)

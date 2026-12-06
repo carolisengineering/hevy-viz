@@ -30,21 +30,29 @@ export function userStub(sub: string) {
   return env.USER_RELAY.get(env.USER_RELAY.idFromName(sub));
 }
 
-export function upgradeRequest(token?: string): Request {
+export function upgradeRequest(token?: string, instance?: string): Request {
   const headers: Record<string, string> = { Upgrade: "websocket" };
   if (token !== undefined) headers.Authorization = `Bearer ${token}`;
+  if (instance !== undefined) headers["X-Connector-Instance"] = instance;
   return new Request("https://relay.test/connector", { headers });
+}
+
+// A connector instance ID the way the connector makes one: 16 random bytes as lowercase hex.
+export function newInstance(): string {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export interface Computer {
   ws: WebSocket;
   received: string[];
-  closed: Promise<{ code: number }>;
+  closed: Promise<{ code: number; reason: string }>;
 }
 
 export interface ConnectOptions {
   // Go through the Worker's `/connector` route instead of calling the object directly.
   viaWorker?: boolean;
+  // Sent as `X-Connector-Instance`; omitted when undefined, as an older connector would.
+  instance?: string;
 }
 
 // Opens a socket the way the connector does and waits for the relay's `ready`.
@@ -72,7 +80,7 @@ export async function connectComputer(
 
 // Opens a socket without saying hello.
 export async function openComputer(sub: string, token: string, options: ConnectOptions = {}): Promise<Computer> {
-  const request = upgradeRequest(token);
+  const request = upgradeRequest(token, options.instance);
   const response = await (options.viaWorker ? worker(request) : userStub(sub).fetch(request));
   const ws = response.webSocket;
   if (!ws) throw new Error(`upgrade refused with ${response.status}`);
@@ -81,8 +89,8 @@ export async function openComputer(sub: string, token: string, options: ConnectO
   ws.addEventListener("message", (event) => {
     received.push(String(event.data));
   });
-  const closed = new Promise<{ code: number }>((resolve) => {
-    ws.addEventListener("close", (event) => resolve({ code: event.code }));
+  const closed = new Promise<{ code: number; reason: string }>((resolve) => {
+    ws.addEventListener("close", (event) => resolve({ code: event.code, reason: event.reason }));
   });
   return { ws, received, closed };
 }

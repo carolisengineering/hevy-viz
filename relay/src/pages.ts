@@ -58,6 +58,9 @@ ${body}
   return new Response(html, { status: options.status ?? 200, headers });
 }
 
+// Shown wherever a page says who is signed in, for a borrowed phone or computer.
+export const SIGN_OUT_FORM = `<form method="post" action="/account/signout"><button type="submit">Sign out</button></form>`;
+
 export function notFoundPage(): Response {
   return page("Not found", `<h1>Not found</h1>\n<p><a href="/">Go to the start page</a></p>`, { status: 404 });
 }

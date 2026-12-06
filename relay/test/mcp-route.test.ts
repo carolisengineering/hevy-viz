@@ -146,21 +146,41 @@ describe("/mcp", () => {
     });
   });
 
-  it("replies offline when the user's object fails", async () => {
-    const failing = () => Promise.reject(new Error("object evicted"));
+  it("replies offline when the user's object fails, and logs only the error's name", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = () => Promise.reject(new RangeError("object evicted SECRET-BODY"));
     const response = await withFakeObject(failing, callBody(4));
     expect(response.status).toBe(200);
     const reply = (await response.json()) as { id: number; result: { isError: boolean; content: { text: string }[] } };
     expect(reply.id).toBe(4);
     expect(reply.result.isError).toBe(true);
     expect(reply.result.content[0]!.text).toBe(SENTENCES.offline);
+    expect(logged.mock.calls).toEqual([["hevy-viz relay: /mcp failed: RangeError"]]);
+
+    // The computer may well be linked: tools/list says offline, not "link your computer first".
+    const list = (await (await withFakeObject(failing, rpc("tools/list", 5))).json()) as {
+      id: number;
+      error: { message: string };
+    };
+    expect(list.id).toBe(5);
+    expect(list.error.message).toBe(SENTENCES.offline);
+
+    // initialize still answers with the built-in defaults.
+    const init = (await (
+      await withFakeObject(failing, rpc("initialize", 6, { protocolVersion: "2025-06-18" }))
+    ).json()) as { result: { protocolVersion: string; serverInfo: { name: string } } };
+    expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "hevy-viz" } });
+
     // A notification still gets its 202, with no body.
     const note = await withFakeObject(failing, rpc("notifications/initialized", undefined));
     expect(note.status).toBe(202);
     expect(await note.text()).toBe("");
+    expect(logged).toHaveBeenCalledTimes(4);
+    for (const [line] of logged.mock.calls) expect(String(line)).not.toContain("SECRET-BODY");
   });
 
   it("replies offline when the computer's answer can't become a Response", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     // Each of these makes workerd's Response constructor throw.
     const answers = [
       { status: 200, headers: { "content-type": "bad\r\nvalue" }, body: "{}" },
@@ -176,6 +196,8 @@ describe("/mcp", () => {
       expect(reply.result.isError).toBe(true);
       expect(reply.result.content[0]!.text).toBe(SENTENCES.offline);
     }
+    const names = ["TypeError", "TypeError", "TypeError", "RangeError"];
+    expect(logged.mock.calls).toEqual(names.map((name) => [`hevy-viz relay: /mcp failed: ${name}`]));
   });
 
   it("passes on a null-body status without its body", async () => {

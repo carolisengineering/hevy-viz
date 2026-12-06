@@ -49,6 +49,7 @@ describe("the start page", () => {
     expect(html).toContain(`${ORIGIN}/mcp`);
     expect(html).toContain('href="/privacy"');
     expect(html).not.toContain("Unlink computer");
+    expect(html).not.toContain("Sign out");
   });
 
   it("shows the status when signed in", async () => {
@@ -57,6 +58,7 @@ describe("the start page", () => {
     expect(html).toContain(email);
     expect(html).toContain("No computer linked yet");
     expect(html).not.toContain("Sign in with Google");
+    expect(html).toContain('<form method="post" action="/account/signout"><button type="submit">Sign out</button></form>');
 
     const token = await userStub(sub).link(sub, email);
     html = await (await get("/", cookie)).text();
@@ -79,6 +81,33 @@ describe("the start page", () => {
 });
 
 describe("account actions", () => {
+  it("signs out: clears the session cookie and goes back to the signed-out start page", async () => {
+    const { cookie } = await user();
+    const response = await postForm("/account/signout", cookie);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const cleared = response.headers.getSetCookie();
+    expect(cleared).toEqual([`${SESSION_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`]);
+
+    // The browser now sends the emptied cookie, or none.
+    for (const sent of [`${SESSION_COOKIE}=`, undefined]) {
+      const html = await (await get("/", sent)).text();
+      expect(html).toContain("Sign in with Google");
+      expect(html).not.toContain("Signed in as");
+      expect(html).not.toContain("Sign out");
+    }
+  });
+
+  it("signs out when already signed out, or from a page without an Origin", async () => {
+    for (const [cookie, origin] of [[null, ORIGIN], [null, null], [(await user()).cookie, null]] as const) {
+      const response = await postForm("/account/signout", cookie, origin);
+      expect(response.status).toBe(303);
+      expect(response.headers.get("Location")).toBe("/");
+      expect(response.headers.getSetCookie()[0]).toContain("Max-Age=0");
+    }
+  });
+
   it("unlinks from the page and closes the computer", async () => {
     const { sub, email, cookie } = await user();
     const token = await userStub(sub).link(sub, email);
@@ -203,5 +232,6 @@ describe("the privacy page", () => {
     expect(html).toContain("IP address");
     expect(html).toContain("hashes of its access tokens");
     expect(html).toContain("tool list and version");
+    expect(html).toContain("how many times you opened the consent page this hour");
   });
 });

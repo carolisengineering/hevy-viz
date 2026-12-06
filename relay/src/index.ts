@@ -1,5 +1,5 @@
 import { OAuthProvider, type OAuthProviderOptions } from "@cloudflare/workers-oauth-provider";
-import { deleteAccount, deletePage, privacyPage, startPage, unlink } from "./account.ts";
+import { deleteAccount, deletePage, privacyPage, signOut, startPage, unlink } from "./account.ts";
 import { authorize, googleCallback, googleStart } from "./auth.ts";
 import { linkPage, linkPoll, linkStart, linkSubmit } from "./link.ts";
 import type { Env } from "./env.ts";
@@ -72,6 +72,8 @@ export async function route(request: Request, env: Env, _ctx: ExecutionContext):
       return privacyPage();
     case "POST /account/unlink":
       return unlink(request, env);
+    case "POST /account/signout":
+      return signOut();
     case "GET /account/delete":
       return deletePage(request, env);
     case "POST /account/delete":

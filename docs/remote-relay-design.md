@@ -1,8 +1,71 @@
 # Remote relay (MCP from hosted chatbots): design
 
-**Status:** proposed 2026-11-28. Approved 2026-11-28.
+**Status:** proposed 2026-11-28. Approved 2026-11-28. PR 1 (#30) built the connector-ready server. PR 2 built the relay and `npm run connect`, and deployed the relay on 2026-12-06. See "As built" for where the build departs from this design.
 **Scope:** a project, probably two or three PRs (see "Build order").
 Choices are the author's unless marked as the owner's.
+
+## As built (2026-12-06)
+
+The design below is kept as written. These are the places where PR 2 departs from it or adds to it.
+
+**Deploy**
+- Live at https://hevy-viz-relay.offhours.workers.dev since 2026-12-06.
+- Google accepted the `workers.dev` subdomain as an authorized domain without Search Console verification.
+
+**OAuth and clients**
+- Dynamic Client Registration is off: no `/register`, and no 50/day registration counter in `Gate`. Chatbots must use Client ID Metadata Documents; one without CIMD can't connect.
+- Fallback copies of metadata documents (a KV write each) are kept only for client IDs starting with `https://claude.ai/`.
+- The token endpoint is `/oauth/token`, not `/token`. Scopes are `mcp` (required) and `offline_access`.
+- Access tokens last 24 h. Refresh tokens last 30 days, rolling: each refresh moves the expiry to 30 days later.
+
+**Routes the table in section 2 lacks**
+- `GET /auth/google/start`, `POST /link`, `POST /connector/unlink` (`npm run connect -- --unlink`), `GET /privacy`, `POST /account/unlink`, `GET` and `POST /account/delete`, `POST /account/signout`, and `/.well-known/oauth-protected-resource/mcp`.
+- The privacy text is its own page, `/privacy`, linked from `/`.
+- `DELETE /mcp` returns 405.
+
+**Wire protocol**
+- Messages are typed JSON: `hello`, `ready`, `request`, `ack`, `response`.
+- The forwarded request has no `method` (`/mcp` is POST only). Only `content-type` comes back from the computer.
+- `hello` also carries `protocolVersions`, `serverInfo`, `capabilities` and `instructions`. The relay answers it with `ready {email}`.
+- The connector acks each request at once. With no ack in 5 s, the relay closes the socket with 1011 and gives the offline reply.
+- The connector sends `X-Connector-Instance` at the upgrade: 16 random bytes as lowercase hex, one per run of `npm run connect`, never printed. No version bump: without it, the relay behaves as before.
+
+**Connections and close codes**
+- A connect is a replacement only when another socket is open and the two instance IDs differ, or either is missing. A connector coming back with its own instance ID (after sleep or a network switch) is never counted or refused; its stale socket is closed with 1000.
+- The replacement cap uses fixed clock hours, so about 20 replacements can fit in 60 minutes across an hour boundary. Only replacements are checked against the cap. Past it, the new socket is accepted and then closed with 4002.
+- An outdated connector's version is known only at `hello`. It first evicts the current socket with 4002 (a replacement, counted), then gets 4003.
+- A first message that isn't a readable `hello`, or a `hello` the relay can't store, also gets 4003.
+- The relay answers the connector's close frame, so Ctrl+C ends at once.
+- A 401 at the upgrade before the first `ready`: in a terminal, the connector links again; otherwise it exits 30. After a `ready`, a 401 is treated as 4001 and exits 30.
+- The connector token is created when the connector's poll collects the approval, not when the user approves. The old computer is closed with 4001 at that moment.
+- When `HEVY_VIZ_RELAY` differs from the saved relay, the computer links again and overwrites the saved link.
+
+**Sign-in, cookies and consent**
+- Google sign-in uses PKCE and `prompt=select_account`. The ID token's claims are checked but not its signature: it comes straight from Google's token endpoint over TLS (OIDC Core 3.1.3.7).
+- Besides the 1 h session cookie, there is a 10-minute cookie for the Google flow and the OAuth library's consent cookie.
+- "Sign out" (`POST /account/signout`) clears the session cookie and returns to `/`. It shows on `/` when signed in and on the link confirmation page.
+- The consent page's CSP adds the validated redirect origin to `form-action` *(owner, 2026-12-05)*. Allow is bound to the `sub` the page showed.
+- Each account may open the consent page 30 times per clock hour. Past that, the relay answers 429 ("Too many attempts") before any KV write, since each consent page writes to KV.
+
+**Limits and replies**
+- Extra sentences for burst, busy and too large.
+- The 512 KB response cap counts characters, not bytes. A status outside 200–599 becomes the offline reply.
+- Request counters include `initialize` and notifications. Replies the relay writes itself aren't counted.
+- Before any `hello`, `initialize` gets built-in defaults.
+- When the call to the user's object fails, the Worker answers itself: the offline sentence for `tools/list` and `tools/call`, built-in defaults for `initialize`. It logs one line with the error's name only.
+
+**Storage and logging**
+- `Gate` keeps link-start counts keyed by IP address (deleted once the hour is over) and stores device codes only as SHA-256 hashes.
+- Delete account also forgets approved link codes that no computer has collected yet. Unlink keeps `sub` and email.
+- `UserRelay` also keeps this hour's replacement and consent-page counts.
+- Invocation logs are off. The OAuth library's `console.warn` lines are kept *(owner, 2026-12-05)*. The Workers Rate Limiting binding is not used.
+- Workers Logs attaches the full request URL, query included, to every log line (checked on the live relay, 2026-12-06). Where a log line can fire, that URL holds nothing secret: token requests carry their values in the body, and an `/authorize` error URL carries only the client ID, redirect URI, PKCE challenge and that attempt's `state`.
+
+**Pages**
+- The status reads "Computer connected" or "Computer not connected, last seen N min ago".
+
+**Tests**
+- The test package is `@cloudflare/vitest-plugin` (the renamed `@cloudflare/vitest-pool-workers`).
 
 ## Why
 

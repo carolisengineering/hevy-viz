@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { runInDurableObject } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
 import { parseRelayMessage } from "../src/protocol.ts";
-import { connectComputer, openComputer, upgradeRequest, userStub } from "./helpers.ts";
+import { connectComputer, newInstance, openComputer, upgradeRequest, userStub } from "./helpers.ts";
 
 // A fresh account name per test keeps storage from leaking between tests.
 async function linked() {
@@ -17,6 +18,11 @@ function wrongToken(token: string): string {
 }
 
 const open = (ws: WebSocket) => ws.readyState === WebSocket.OPEN;
+
+// The stored replacement counter, read inside the object, so no clock hour can flip a check.
+function replacements(sub: string): Promise<{ hour: number; count: number } | undefined> {
+  return runInDurableObject(userStub(sub), (_instance, state) => state.storage.get("replacements"));
+}
 
 describe("UserRelay connector socket", () => {
   it("refuses an upgrade without the current token", async () => {
@@ -71,6 +77,150 @@ describe("UserRelay connector socket", () => {
     const refused = await openComputer(sub, token);
     expect((await refused.closed).code).toBe(4002);
     expect(open(current.ws)).toBe(true);
+  });
+
+  it("caps replacements between two different connector instances the same way", async () => {
+    const { sub, token } = await linked();
+    const instances = [newInstance(), newInstance()];
+    let current = await connectComputer(sub, token, {}, { instance: instances[0] });
+    for (let i = 1; i <= 10; i++) {
+      const next = await connectComputer(sub, token, {}, { instance: instances[i % 2] });
+      expect((await current.closed).code).toBe(4002);
+      current = next;
+    }
+    expect(await replacements(sub)).toMatchObject({ count: 10 });
+    const refused = await openComputer(sub, token, { instance: instances[1] });
+    expect((await refused.closed).code).toBe(4002);
+    expect(open(current.ws)).toBe(true);
+  });
+
+  it("never counts or refuses the same connector reconnecting, and closes its stale socket with 1000", async () => {
+    const { sub, stub, token } = await linked();
+    const instance = newInstance();
+    let current = await connectComputer(sub, token, {}, { instance });
+    for (let i = 0; i < 12; i++) {
+      // The old socket is still open on the relay's side, as after a silent drop.
+      const next = await connectComputer(sub, token, {}, { instance });
+      expect((await current.closed).code).toBe(1000);
+      current = next;
+    }
+    expect(open(current.ws)).toBe(true);
+    expect(await replacements(sub)).toBeUndefined();
+    expect((await stub.status()).connected).toBe(true);
+  });
+
+  it("passes the instance through the Worker's /connector route", async () => {
+    const { sub, token } = await linked();
+    const instance = newInstance();
+    const first = await connectComputer(sub, token, {}, { instance, viaWorker: true });
+    const second = await connectComputer(sub, token, {}, { instance, viaWorker: true });
+    expect((await first.closed).code).toBe(1000);
+    expect(open(second.ws)).toBe(true);
+    expect(await replacements(sub)).toBeUndefined();
+  });
+
+  it("lets the same connector back in even when the replacement cap is reached", async () => {
+    const { sub, token } = await linked();
+    let instance = newInstance();
+    let current = await connectComputer(sub, token, {}, { instance });
+    for (let i = 0; i < 10; i++) {
+      instance = newInstance();
+      const next = await connectComputer(sub, token, {}, { instance });
+      await current.closed;
+      current = next;
+    }
+    expect(await replacements(sub)).toMatchObject({ count: 10 });
+    const again = await connectComputer(sub, token, {}, { instance });
+    expect((await current.closed).code).toBe(1000);
+    expect(open(again.ws)).toBe(true);
+    expect(await replacements(sub)).toMatchObject({ count: 10 });
+    // Another connector is still refused, and the current one stays.
+    const refused = await openComputer(sub, token, { instance: newInstance() });
+    expect((await refused.closed).code).toBe(4002);
+    expect(open(again.ws)).toBe(true);
+  });
+
+  it("starts a lone connector after the cap is reached once the old one closed cleanly", async () => {
+    const { sub, stub, token } = await linked();
+    let current = await connectComputer(sub, token, {}, { instance: newInstance() });
+    for (let i = 0; i < 10; i++) {
+      const next = await connectComputer(sub, token, {}, { instance: newInstance() });
+      await current.closed;
+      current = next;
+    }
+    current.ws.close(1000, "stopped");
+    expect((await current.closed).code).toBe(1000);
+    const next = await connectComputer(sub, token, {}, { instance: newInstance() });
+    expect(open(next.ws)).toBe(true);
+    expect((await stub.status()).connected).toBe(true);
+  });
+
+  it("does not count a reconnect after a clean close, and says not connected in between", async () => {
+    const { sub, stub, token } = await linked();
+    const first = await connectComputer(sub, token, {}, { instance: newInstance() });
+    first.ws.close(1000, "stopped");
+    expect((await first.closed).code).toBe(1000);
+    expect((await stub.status()).connected).toBe(false);
+    const second = await connectComputer(sub, token, {}, { instance: newInstance() });
+    expect(open(second.ws)).toBe(true);
+    expect(await replacements(sub)).toBeUndefined();
+  });
+
+  it("treats a missing or malformed instance as a different connector", async () => {
+    const { sub, token } = await linked();
+    const instance = newInstance();
+    const cases: Array<[string | undefined, string | undefined]> = [
+      [undefined, undefined],
+      [instance, undefined],
+      [undefined, instance],
+      [instance.toUpperCase(), instance.toUpperCase()],
+      [`${instance}0`, `${instance}0`],
+    ];
+    let count = 0;
+    for (const [before, after] of cases) {
+      const first = await connectComputer(sub, token, {}, { instance: before });
+      const second = await connectComputer(sub, token, {}, { instance: after });
+      expect((await first.closed).code).toBe(4002);
+      count++;
+      expect(await replacements(sub)).toMatchObject({ count });
+      second.ws.close(1000, "stopped");
+      await second.closed;
+    }
+  });
+
+  it("answers a connector's close at once", async () => {
+    const { sub, stub, token } = await linked();
+    for (const code of [1000, 4000]) {
+      const computer = await connectComputer(sub, token);
+      computer.ws.close(code, "stopped");
+      // A relay that never answered would leave this pending until the test timed out.
+      expect(await computer.closed).toEqual({ code, reason: "stopped" });
+      expect((await stub.status()).connected).toBe(false);
+    }
+  });
+
+  it("closes a socket whose first message is not a valid hello with 4003", async () => {
+    const { sub, stub, token } = await linked();
+    for (const message of ["not json", JSON.stringify({ type: "hello", version: 1 }), JSON.stringify({ type: "mystery" })]) {
+      const computer = await openComputer(sub, token);
+      computer.ws.send(message);
+      expect((await computer.closed).code).toBe(4003);
+      expect((await stub.status()).connected).toBe(false);
+    }
+  });
+
+  it("closes a socket whose hello can't be stored with 4003", async () => {
+    const { sub, stub, token } = await linked();
+    // As when the hello is over the storage value limit, which the local runtime doesn't enforce.
+    await runInDurableObject(stub, (_instance, state) => {
+      const put = state.storage.put.bind(state.storage);
+      vi.spyOn(state.storage, "put").mockImplementation(((key: unknown, value: unknown) =>
+        key === "hello" ? Promise.reject(new RangeError("value too large")) : put(key as string, value)) as typeof put);
+    });
+    const { closed, received } = await connectComputer(sub, token, {}, { expectReady: false });
+    expect((await closed).code).toBe(4003);
+    expect(received).toEqual([]);
+    expect((await stub.status()).connected).toBe(false);
   });
 
   it("closes the old computer with 4001 when another is linked", async () => {

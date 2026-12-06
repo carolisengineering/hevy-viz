@@ -1,7 +1,7 @@
 import { redirect, signInUrl } from "./auth.ts";
 import { readSession } from "./cookies.ts";
 import type { Env } from "./env.ts";
-import { escapeHtml, forbiddenPage, page, signInExpiredPage } from "./pages.ts";
+import { escapeHtml, forbiddenPage, page, SIGN_OUT_FORM, signInExpiredPage } from "./pages.ts";
 
 const LINK_EXPIRES_IN = 600;
 const POLL_INTERVAL = 5;
@@ -71,7 +71,7 @@ export async function linkSubmit(request: Request, env: Env): Promise<Response> 
   if (result === "approved") {
     return page(
       "Linked",
-      `<h1>Computer linked</h1>\n<p>Linked. Your computer will connect in a few seconds.</p>\n<p><a href="/">Go to the start page</a></p>`,
+      `<h1>Computer linked</h1>\n<p>Linked. Your computer will connect in a few seconds.</p>\n<p><a href="/">Go to the start page</a></p>\n${SIGN_OUT_FORM}`,
     );
   }
   const notice = `\n<p>That code didn&#39;t work. It may have expired; run <code>npm run connect</code> again for a new one.</p>`;

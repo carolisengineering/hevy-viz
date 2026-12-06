@@ -1,5 +1,5 @@
 import type { Env, Props } from "./env.ts";
-import { peek, relayReply, type RelayResponse } from "./jsonrpc.ts";
+import { peek, type RelayResponse, unreachableReply } from "./jsonrpc.ts";
 import { FORWARDED_HEADERS } from "./protocol.ts";
 
 const MAX_BODY_BYTES = 65_536;
@@ -64,10 +64,12 @@ export const mcpHandler = {
       const reply = await env.USER_RELAY.get(env.USER_RELAY.idFromName(sub)).handleMcp({ headers, body });
       // Inside the try: a header value or status workerd refuses must not become a 500.
       return toResponse(reply);
-    } catch {
+    } catch (error) {
       // The object was evicted or redeployed mid-request, or its answer can't be
-      // passed on: answer as if the computer were offline.
-      return toResponse(relayReply(peek(body), "offline", null));
+      // passed on: answer as if the computer were offline. The log line holds the
+      // error's name only: a message could quote the request or the answer.
+      console.error(`hevy-viz relay: /mcp failed: ${error instanceof Error ? error.name : "unknown error"}`);
+      return toResponse(unreachableReply(peek(body)));
     }
   },
 };

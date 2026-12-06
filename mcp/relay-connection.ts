@@ -1,6 +1,7 @@
 // The connector's side of the relay: one outbound WebSocket that the relay forwards
 // MCP requests over, answered here on the user's computer. It prints status lines only:
-// never the token, a request or response body, or headers.
+// never the token, the instance ID, a request or response body, or headers.
+import { randomBytes } from "node:crypto";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -76,8 +77,13 @@ export function backoffDelay(attempt: number, random: () => number): number {
 
 const connectorUrl = (relay: string): string => `${relay.replace(/^http(s?):\/\//, "ws$1://")}/connector`;
 
-const openWs = (url: string, token: string): SocketLike =>
-  new WebSocket(url, { headers: { Authorization: `Bearer ${token}` }, handshakeTimeout: HANDSHAKE_MS });
+// `instance` names this run of the connector, so the relay can tell its reconnect
+// after a silent drop from another computer using the same link.
+const openWs = (url: string, token: string, instance: string): SocketLike =>
+  new WebSocket(url, {
+    headers: { Authorization: `Bearer ${token}`, "X-Connector-Instance": instance },
+    handshakeTimeout: HANDSHAKE_MS,
+  });
 
 const text = (data: RawData): string =>
   (Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)).toString("utf8");
@@ -97,7 +103,7 @@ const internalError = (id: string): ForwardedResponse => ({
 export function runConnection(
   link: SavedLink,
   deps: {
-    openSocket?: (url: string, token: string) => SocketLike;
+    openSocket?: (url: string, token: string, instance: string) => SocketLike;
     handle: (request: Request) => Promise<Response>;
     hello: Omit<Hello, "type">;
     print: (line: string) => void;
@@ -107,6 +113,8 @@ export function runConnection(
   const openSocket = deps.openSocket ?? openWs;
   const random = deps.random ?? Math.random;
   const url = connectorUrl(link.relay);
+  // One per run, sent on every upgrade and never printed: 16 random bytes as lowercase hex.
+  const instance = randomBytes(16).toString("hex");
 
   let attempt = 0;
   let everReady = false;
@@ -177,7 +185,7 @@ export function runConnection(
 
   const connect = () => {
     if (finished || stopping) return;
-    const ws = openSocket(url, link.token);
+    const ws = openSocket(url, link.token, instance);
     socket = ws;
     let upgradeStatus: number | undefined;
     let closed = false;

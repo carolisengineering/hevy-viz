@@ -63,7 +63,10 @@ describe("linking a computer", () => {
 
     const done = await linkForm(cookie, started.user_code);
     expect(done.status).toBe(200);
-    expect(await done.text()).toContain("Linked. Your computer will connect in a few seconds.");
+    const doneHtml = await done.text();
+    expect(doneHtml).toContain("Linked. Your computer will connect in a few seconds.");
+    // On a borrowed phone, the confirmation is where you'd sign out.
+    expect(doneHtml).toContain('<form method="post" action="/account/signout"><button type="submit">Sign out</button></form>');
 
     const polled = await poll(started.device_code);
     expect(polled.status).toBe(200);

@@ -1,7 +1,7 @@
 import { redirect, signInUrl } from "./auth.ts";
 import { cookieHeader, readSession, SESSION_COOKIE, type Session } from "./cookies.ts";
 import type { Env } from "./env.ts";
-import { escapeHtml, forbiddenPage, page, signInExpiredPage } from "./pages.ts";
+import { escapeHtml, forbiddenPage, page, SIGN_OUT_FORM, signInExpiredPage } from "./pages.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -43,7 +43,8 @@ async function statusSection(env: Env, session: Session): Promise<string> {
     : "";
   return `<h2>Signed in as ${escapeHtml(session.email)}</h2>
 <p>${escapeHtml(text)}</p>${unlink}
-<p><a href="/link">Link a computer</a> · <a href="/account/delete">Delete account</a></p>`;
+<p><a href="/link">Link a computer</a> · <a href="/account/delete">Delete account</a></p>
+${SIGN_OUT_FORM}`;
 }
 
 // GET /
@@ -72,7 +73,7 @@ export function privacyPage(): Response {
 <h2>What passes through</h2>
 <p>Each question's tool call and its answer pass through this relay in transit only. The relay does not store or log them.</p>
 <h2>What is stored</h2>
-<p>The relay keeps, for each account: your Google account ID and email, a hash of your computer's connector token, when you linked and last connected, and today's request counts. It also keeps a record of each chatbot you allowed and hashes of its access tokens. Pending link codes are deleted when used or expired. When someone links a computer, the relay counts link attempts by IP address. Counts from earlier hours are deleted the next time anyone starts or finishes linking a computer.</p>
+<p>The relay keeps, for each account: your Google account ID and email, a hash of your computer's connector token, when you linked and last connected, today's request counts, and how many times you opened the consent page this hour. It also keeps a record of each chatbot you allowed and hashes of its access tokens. Pending link codes are deleted when used or expired. When someone links a computer, the relay counts link attempts by IP address. Counts from earlier hours are deleted the next time anyone starts or finishes linking a computer.</p>
 <p>Your computer also sends its tool list and version when it connects, and the relay keeps them.</p>
 <h2>What never leaves your computer</h2>
 <p>Your Hevy API key and your training data file never leave your computer. Only the answers to questions go out.</p>
@@ -86,6 +87,12 @@ export function privacyPage(): Response {
 async function authorizedSession(request: Request, env: Env): Promise<Session | Response> {
   if (request.headers.get("Origin") !== env.RELAY_ORIGIN) return forbiddenPage();
   return (await readSession(request, env)) ?? signInExpiredPage("/");
+}
+
+// POST /account/signout: ends the page session. No session or Origin check: signing
+// out only removes this browser's cookie, and it should work even when already out.
+export function signOut(): Response {
+  return redirect("/", { "Set-Cookie": cookieHeader(SESSION_COOKIE, "", 0) }, 303);
 }
 
 // POST /account/unlink

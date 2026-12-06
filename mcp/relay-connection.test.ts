@@ -16,7 +16,7 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SAMPLE = join(ROOT, "public/data/sample.json");
 const TIME_ZONE = "America/Chicago";
 const TOKEN = "secret-token-9d41";
-const LINK: SavedLink = { relay: "https://relay.test", token: TOKEN, email: "carol@example.com" };
+const LINK: SavedLink = { relay: "https://relay.test", token: TOKEN, email: "sam@example.com" };
 const HELLO: Omit<Hello, "type"> = {
   version: CONNECTOR_VERSION,
   protocolVersions: ["2025-06-18"],
@@ -38,9 +38,11 @@ class FakeSocket implements SocketLike {
 
   readonly url: string;
   readonly token: string;
-  constructor(url: string, token: string) {
+  readonly instance: string;
+  constructor(url: string, token: string, instance: string) {
     this.url = url;
     this.token = token;
+    this.instance = instance;
   }
 
   on(event: string, listener: (...args: never[]) => void): this {
@@ -71,7 +73,7 @@ class FakeSocket implements SocketLike {
     this.emit("message", Buffer.from(JSON.stringify(value)), false);
   }
   ready(): void {
-    this.message({ type: "ready", email: "carol@example.com" });
+    this.message({ type: "ready", email: "sam@example.com" });
   }
   closeFromServer(code: number): void {
     this.emit("close", code, Buffer.alloc(0));
@@ -89,8 +91,8 @@ function harness(handle: (request: Request) => Promise<Response> = async () => n
   const lines: string[] = [];
   let ended: ConnectionEnd | undefined;
   const run = runConnection(LINK, {
-    openSocket: (url, token) => {
-      const s = new FakeSocket(url, token);
+    openSocket: (url, token, instance) => {
+      const s = new FakeSocket(url, token, instance);
       sockets.push(s);
       return s;
     },
@@ -161,8 +163,8 @@ describe("runConnection", () => {
     const run = runConnection(
       { ...LINK, relay: "http://localhost:8787" },
       {
-        openSocket: (url, token) => {
-          const s = new FakeSocket(url, token);
+        openSocket: (url, token, instance) => {
+          const s = new FakeSocket(url, token, instance);
           sockets.push(s);
           return s;
         },
@@ -339,6 +341,31 @@ describe("runConnection", () => {
     h.run.stop();
   });
 
+  it("sends one instance ID per run, the same on every reconnect, and never prints it", async () => {
+    const h = harness();
+    const id = h.last().instance;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    h.last().open();
+    h.last().ready();
+    for (let i = 0; i < 3; i++) {
+      h.last().closeFromServer(1006);
+      await vi.advanceTimersByTimeAsync(60_000);
+      h.last().open();
+      h.last().ready();
+    }
+    expect(h.sockets).toHaveLength(4);
+    expect(h.sockets.map((s) => s.instance)).toEqual([id, id, id, id]);
+    expect(h.lines.join("\n")).not.toContain(id);
+    // Nor in anything sent: the relay reads it from the upgrade header only.
+    expect(JSON.stringify(h.sockets.map((s) => s.sent))).not.toContain(id);
+    h.run.stop();
+
+    const other = harness();
+    expect(other.last().instance).toMatch(/^[0-9a-f]{32}$/);
+    expect(other.last().instance).not.toBe(id);
+    other.run.stop();
+  });
+
   it("jitters the wait shown", () => {
     const h = harness(undefined, () => 0);
     h.last().closeFromServer(1006);
@@ -471,7 +498,7 @@ describe("runConnection with the real MCP handler", () => {
       const lines: string[] = [];
       let socket!: FakeSocket;
       const run = runConnection(LINK, {
-        openSocket: (url, token) => (socket = new FakeSocket(url, token)),
+        openSocket: (url, token, instance) => (socket = new FakeSocket(url, token, instance)),
         handle: (req) => handleMcpRequest(newServer, req),
         hello: HELLO,
         print: (line) => lines.push(line),
@@ -497,6 +524,7 @@ describe("runConnection with the real MCP handler", () => {
       const everything = [...lines, ...outputs].join("\n");
       expect(everything).not.toContain(MARK);
       expect(everything).not.toContain(TOKEN);
+      expect(everything).not.toContain(socket.instance);
       expect(lines).toEqual(CONNECTED);
     } finally {
       for (const s of spies) s.mockRestore();
@@ -510,8 +538,10 @@ describe("runConnection over a real ws socket", () => {
     const wss = new WebSocketServer({ noServer: true });
     const sockets: ServerSocket[] = [];
     const received: Array<Record<string, unknown>> = [];
+    const instances: Array<string | string[] | undefined> = [];
     const http = createHttpServer();
     http.on("upgrade", (req, socket, head) => {
+      instances.push(req.headers["x-connector-instance"]);
       if (req.url !== "/connector" || req.headers.authorization !== `Bearer ${TOKEN}`) {
         socket.end("HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
@@ -529,7 +559,7 @@ describe("runConnection over a real ws socket", () => {
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));
     };
-    return { relay, sockets, received, close };
+    return { relay, sockets, received, instances, close };
   }
 
   it("is rejected with a wrong token", async () => {
@@ -558,7 +588,7 @@ describe("runConnection over a real ws socket", () => {
       const ws = relay.sockets[0]!;
       const { received } = relay;
       await vi.waitFor(() => expect(received[0]).toEqual({ type: "hello", ...HELLO }));
-      ws.send(JSON.stringify({ type: "ready", email: "carol@example.com" }));
+      ws.send(JSON.stringify({ type: "ready", email: "sam@example.com" }));
       ws.send(JSON.stringify(request("q", "ping?")));
       await vi.waitFor(() => expect(received).toHaveLength(3));
       expect(received.slice(1)).toEqual([
@@ -568,6 +598,28 @@ describe("runConnection over a real ws socket", () => {
       ws.close(4001, "unlinked");
       expect(await run.done).toEqual({ kind: "exit", code: 30 });
       expect(lines).toEqual([...CONNECTED, "This computer was unlinked. Run `npm run connect` to link it again."]);
+    } finally {
+      await relay.close();
+    }
+  });
+
+  it("sends its instance ID at the upgrade, the same one after a reconnect", async () => {
+    const relay = await fakeRelay();
+    try {
+      const lines: string[] = [];
+      const run = runConnection(
+        { ...LINK, relay: relay.relay },
+        { handle: async () => new Response("{}"), hello: HELLO, print: (line) => lines.push(line), random: () => 0 },
+      );
+      await vi.waitFor(() => expect(relay.sockets).toHaveLength(1));
+      relay.sockets[0]!.terminate();
+      await vi.waitFor(() => expect(relay.sockets).toHaveLength(2), { timeout: 3000 });
+      const [first, second] = relay.instances;
+      expect(first).toMatch(/^[0-9a-f]{32}$/);
+      expect(second).toBe(first);
+      run.stop();
+      expect(await run.done).toEqual({ kind: "exit", code: 0 });
+      expect(lines.join("\n")).not.toContain(first);
     } finally {
       await relay.close();
     }

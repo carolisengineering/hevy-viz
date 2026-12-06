@@ -6,7 +6,7 @@ import { DEFAULT_RELAY, deleteLink, LinkError, linkComputer, readLink, relayUrl,
 
 const RELAY = "https://relay.test";
 const TOKEN = "secret-token-9d41";
-const LINK: SavedLink = { relay: RELAY, token: TOKEN, email: "carol@example.com" };
+const LINK: SavedLink = { relay: RELAY, token: TOKEN, email: "sam@example.com" };
 
 const dirs: string[] = [];
 function tempFile(): string {
@@ -84,7 +84,7 @@ describe("linkComputer", () => {
     const sleeps: number[] = [];
     const link = await linkComputer(RELAY, { fetch: fn, print: (l) => lines.push(l), sleep: async (ms) => void sleeps.push(ms) });
     expect(link).toEqual(LINK);
-    expect(lines).toEqual([`To link this computer, open ${RELAY}/link and enter: ABCD-1234`, "Waiting… (the code expires in 10 minutes)", "✓ Linked to carol@example.com"]);
+    expect(lines).toEqual([`To link this computer, open ${RELAY}/link and enter: ABCD-1234`, "Waiting… (the code expires in 10 minutes)", "✓ Linked to sam@example.com"]);
     expect(calls.map((c) => c.url)).toEqual([`${RELAY}/link/start`, `${RELAY}/link/poll`, `${RELAY}/link/poll`]);
     expect(JSON.parse(String(calls[1].init?.body))).toEqual({ device_code: "dev" });
     expect(sleeps).toEqual([5000]);

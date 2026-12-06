@@ -45,11 +45,11 @@ export function safeNext(next: string | null): string {
   return next;
 }
 
-export function redirect(location: string, headers: HeadersInit = {}): Response {
+export function redirect(location: string, headers: HeadersInit = {}, status = 302): Response {
   const result = new Headers(headers);
   result.set("Location", location);
   result.set("Cache-Control", "no-store");
-  return new Response(null, { status: 302, headers: result });
+  return new Response(null, { status, headers: result });
 }
 
 const clearCookie = (name: string) => cookieHeader(name, "", 0);
@@ -136,6 +136,10 @@ function errorPage(status: number, message: string): Response {
   return page("Can't connect", body, { status });
 }
 
+function tooManyAttemptsPage(): Response {
+  return page("Too many attempts", `<h1>Too many attempts</h1>\n<p>Try again in an hour.</p>`, { status: 429 });
+}
+
 function switchedAccountsPage(): Response {
   const body = `<h1>This app can't connect right now</h1>
 <p>You switched Google accounts. Start connecting again from your chatbot.</p>`;
@@ -163,13 +167,17 @@ function redirectOrigin(redirectUri: string): string[] {
 }
 
 // GET and POST /authorize: sign in with the relay's own session first, then consent.
-export async function authorize(request: Request, env: Env): Promise<Response> {
+export async function authorize(request: Request, env: Env, now: number = Date.now()): Promise<Response> {
   const session = await readSession(request, env);
   const oauth = env.OAUTH_PROVIDER;
 
   if (request.method === "GET") {
     const url = new URL(request.url);
     if (!session) return redirect(signInUrl(`${url.pathname}${url.search}`));
+    // Each consent page costs a KV write, so each account gets a few per hour,
+    // checked before the library touches KV at all.
+    const relay = env.USER_RELAY.get(env.USER_RELAY.idFromName(session.sub));
+    if (!(await relay.consentAllowed(now))) return tooManyAttemptsPage();
     try {
       const authRequest = await oauth.parseAuthRequest(request);
       // describeConsent first: a failed client lookup then leaves nothing in KV.
